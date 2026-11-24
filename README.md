@@ -13,7 +13,7 @@ A private notes app and project board in one Go binary. Write code or Markdown o
 ![2FA](https://img.shields.io/badge/2FA-TOTP-6E6E73)
 ![Animations](https://img.shields.io/badge/UI%20animations-0-lightgrey)
 
-<p align="center"><img src="docs/demo.svg" alt="Typing on the desktop shows up on the phone about 0.2 seconds later" width="900"></p>
+<p align="center"><img src="docs/demo.svg" alt="A note typed and a task moved on the desktop both show up on the phone about 0.2 seconds later" width="900"></p>
 
 NoteIt is for one person: you. There's one login, one JSON file and one container, and no sign-up page or billing tab. The UI calls itself **Klout Notes**.
 
