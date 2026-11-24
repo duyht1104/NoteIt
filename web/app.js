@@ -1,0 +1,1141 @@
+/* Klout Notes · app logic ported from design/style-a.html, using Ace and the JSON API. */
+(function () {
+'use strict';
+const STATIC = document.documentElement.dataset.static;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const now = () => Date.now();
+const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+const newId = p => p + '_' + Array.from(crypto.getRandomValues(new Uint8Array(8)), x => B32[x & 31]).join('');
+const MOD = 'Ctrl+', ALT = 'Alt+';
+const local = {
+  get(k, d) { try { const v = localStorage.getItem('kn.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('kn.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+
+/* ---------- Icons (monochrome line icons) ---------- */
+const I = {
+  sidebar: '<svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.5"/><path d="M8 4v12"/></svg>',
+  compose: '<svg viewBox="0 0 20 20"><path d="M10 4H5.5a2 2 0 0 0-2 2v8.5a2 2 0 0 0 2 2H14a2 2 0 0 0 2-2V10"/><path d="M14.5 3.5l2 2L10 12l-2.6.6.6-2.6z"/></svg>',
+  search: '<svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3l4.2 4.2"/></svg>',
+  sun: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 20 20"><path d="M15.8 12.6A6.6 6.6 0 0 1 7.4 4.2a6.6 6.6 0 1 0 8.4 8.4z"/></svg>',
+  auto: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5v13a6.5 6.5 0 0 0 0-13z" fill="currentColor" stroke="none"/></svg>',
+  gear: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M3.8 6.4l1.7 1M14.5 12.6l1.7 1M3.8 13.6l1.7-1M14.5 7.4l1.7-1"/><circle cx="10" cy="10" r="5.4"/></svg>',
+  lock: '<svg viewBox="0 0 20 20"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>',
+  plus: '<svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg>',
+  trash: '<svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4.5h4V6M5.5 6l.8 10h7.4l.8-10"/></svg>',
+  doc: '<svg viewBox="0 0 20 20"><path d="M5.5 2.5h6l3.5 3.5v11.5h-9.5z"/><path d="M11.5 2.5V6H15M8 10h5M8 13h5"/></svg>',
+  folder: '<svg viewBox="0 0 20 20"><path d="M2.5 6V15a1.5 1.5 0 0 0 1.5 1.5h12A1.5 1.5 0 0 0 17.5 15V7.5A1.5 1.5 0 0 0 16 6H9.5L8 4H4A1.5 1.5 0 0 0 2.5 5.5z"/></svg>',
+  wrap: '<svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h11a2.5 2.5 0 0 1 0 5H10M3 15h4"/><path d="M11.5 13l-1.8 2 1.8 2"/></svg>',
+  warn: '<svg viewBox="0 0 20 20"><path d="M10 3l7.5 13h-15z"/><path d="M10 8v4M10 14.2v.1"/></svg>',
+  err: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M7.5 7.5l5 5M12.5 7.5l-5 5"/></svg>',
+  info: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 9v5M10 6.3v.1"/></svg>',
+  check: '<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 6.5"/></svg>',
+  x: '<svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8"/></svg>',
+  left: '<svg viewBox="0 0 20 20"><path d="M12 5l-5 5 5 5"/></svg>',
+  right: '<svg viewBox="0 0 20 20"><path d="M8 5l5 5-5 5"/></svg>',
+  cmd: '<svg viewBox="0 0 20 20"><path d="M5 6l4.5 4L5 14M11 14.5h4.5"/></svg>',
+  circ: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/></svg>',
+  half: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor" stroke="none"/></svg>',
+  checkc: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" fill="currentColor" stroke="none"/><path d="M7 10.2l2.1 2.1L13.2 8" stroke="var(--lane)" stroke-width="1.7"/></svg>',
+  find: '<svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3l4.2 4.2M6.5 8.5h4"/></svg>',
+  person: '<svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3"/><path d="M4 16.5c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/></svg>'
+};
+
+/* ---------- Languages: Ace modes + comment/string syntax for the custom linter ---------- */
+let modelist = null;
+const modeInfo = m => (modelist && modelist.modesByName[m]) || null;
+const modeName = m => (modeInfo(m) || { caption: 'Plain Text' }).caption;
+const CB = [['/*', '*/']];
+const C_LIKE = { line: ['//'], blocks: CB, str: '"\'' };
+const SYN = {
+  golang: { line: ['//'], blocks: [...CB, ['`', '`']], str: '"\'' },
+  javascript: { line: ['//'], blocks: [...CB, ['`', '`']], str: '"\'' },
+  typescript: { line: ['//'], blocks: [...CB, ['`', '`']], str: '"\'' },
+  tsx: { line: ['//'], blocks: [...CB, ['`', '`']], str: '"\'' },
+  jsx: { line: ['//'], blocks: [...CB, ['`', '`']], str: '"\'' },
+  java: C_LIKE, c_cpp: C_LIKE, csharp: C_LIKE, kotlin: C_LIKE, swift: { line: ['//'], blocks: CB, str: '"' }, scala: C_LIKE, dart: C_LIKE, groovy: C_LIKE,
+  rust: { line: ['//'], blocks: CB, str: '"' },
+  php: { line: ['//', '#'], blocks: CB, str: '"\'' },
+  python: { line: ['#'], blocks: [['"""', '"""'], ["'''", "'''"]], str: '"\'' },
+  ruby: { line: ['#'], str: '"\'' }, perl: { line: ['#'], str: '"\'' }, r: { line: ['#'], str: '"\'' },
+  sh: { line: ['#'], str: '"\'', loose: true },
+  powershell: { line: ['#'], blocks: [['<#', '#>']], str: '"\'', loose: true },
+  batchfile: { line: ['::', 'REM ', 'rem '], str: '"', loose: true },
+  lua: { line: ['--'], blocks: [['--[[', ']]']], str: '"\'' },
+  sql: { line: ['--'], blocks: CB, str: '\'"' },
+  css: { line: [], blocks: CB, str: '"\'' }, scss: { line: ['//'], blocks: CB, str: '"\'' }, less: { line: ['//'], blocks: CB, str: '"\'' },
+  yaml: { line: ['#'], str: '"\'', loose: true }, toml: { line: ['#'], str: '"\'', loose: true }, ini: { line: [';', '#'], str: '"', loose: true },
+  dockerfile: { line: ['#'], str: '"\'', loose: true }, makefile: { line: ['#'], str: '"\'', loose: true }
+};
+const FENCE_ALIAS = { js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', py: 'python', sh: 'sh', bash: 'sh', shell: 'sh', zsh: 'sh', console: 'sh', yml: 'yaml', go: 'golang', md: 'markdown', c: 'c_cpp', cpp: 'c_cpp', 'c++': 'c_cpp', h: 'c_cpp', cs: 'csharp', 'c#': 'csharp', rs: 'rust', rb: 'ruby', kt: 'kotlin', ps1: 'powershell', bat: 'batchfile', cmd: 'batchfile', docker: 'dockerfile', make: 'makefile', htm: 'html', svg: 'xml', text: 'text', txt: 'text', plaintext: 'text' };
+
+function detectLang(title, content) {
+  const t = (title || '').trim(), tl = t.toLowerCase();
+  if (tl === 'dockerfile' || tl.endsWith('.dockerfile') || tl.startsWith('dockerfile.')) return 'dockerfile';
+  if (tl === 'makefile' || tl === 'gnumakefile') return 'makefile';
+  const ext = tl.includes('.') ? tl.split('.').pop() : '';
+  if (ext === 'txt' || ext === 'log' || ext === 'text') return 'text';
+  if (ext && modelist) { const m = modelist.getModeForPath(t).name; if (m !== 'text') return m; }
+  const c = (content || '').trimStart();
+  if (/^package \w+/.test(c)) return 'golang';
+  if (/^#!.*\b(bash|sh|zsh)\b/.test(c)) return 'sh';
+  if (/^#!.*python/.test(c) || /^(def|import|from) \w/.test(c)) return 'python';
+  if (/^[{[]/.test(c)) { try { JSON.parse(c); return 'json'; } catch (e) {} }
+  if (/^<\?xml/.test(c)) return 'xml';
+  if (/^<(!doctype|html)/i.test(c)) return 'html';
+  if (/^FROM \S+/m.test(c) && /^(RUN|COPY|CMD) /m.test(c)) return 'dockerfile';
+  if (/^#{1,6} /.test(c)) return 'markdown';
+  if (/^(select|create|insert) /i.test(c)) return 'sql';
+  return 'text';
+}
+function modeOf(n) {
+  const m = !n.lang || n.lang === 'auto' ? detectLang(n.title, n.content) : n.lang;
+  return modeInfo(m) ? m : 'text';
+}
+
+/* ---------- Linter (ported from the prototype; Ace annotation format) ---------- */
+function lint(text, id) {
+  const out = [], lines = text.split('\n'), L = SYN[id];
+  // Only real errors: no style nags (whitespace, line length, == vs ===, …) in a notes app.
+  const add = (row, type, msg, extra) => out.push(Object.assign({ row, column: 0, type, text: msg }, extra));
+  if (id === 'text' || id === 'markdown') return out;
+  if (id === 'json' && text.trim()) {
+    try { JSON.parse(text); } catch (e) {
+      let ln = 0; const msg = String(e.message);
+      const a = msg.match(/line (\d+)/), b = msg.match(/position (\d+)/);
+      if (a) ln = +a[1] - 1; else if (b) ln = text.slice(0, +b[1]).split('\n').length - 1;
+      add(ln, 'error', 'Invalid JSON: ' + msg.replace(/^JSON\.parse: /, '').replace(/ in JSON at.*$/, ''), { json: true });
+    }
+  } else if (L) {
+    // bracket balance, skipping strings & comments
+    const stack = [], pairs = { ')': '(', ']': '[', '}': '{' }; let blk = -1;
+    for (let li = 0; li < lines.length; li++) {
+      const s = lines[li]; let i = 0;
+      while (i < s.length) {
+        if (blk >= 0) { const e = L.blocks[blk][1]; const j = s.indexOf(e, i); if (j < 0) { i = s.length; break; } i = j + e.length; blk = -1; continue; }
+        let hit = false;
+        if (L.blocks) for (let k = 0; k < L.blocks.length; k++) if (s.startsWith(L.blocks[k][0], i)) { blk = k; i += L.blocks[k][0].length; hit = true; break; }
+        if (hit) continue;
+        if (L.line && L.line.some(lc => s.startsWith(lc, i))) break;
+        const ch = s[i];
+        if (L.str && L.str.includes(ch)) { let j = i + 1; while (j < s.length && s[j] !== ch) { if (s[j] === '\\') j++; j++; } if (j >= s.length && !L.loose) add(li, 'error', 'Unterminated string literal', { column: i }); i = j + 1; continue; }
+        if ('([{'.includes(ch)) stack.push({ ch, li, i });
+        else if (')]}'.includes(ch)) {
+          const top = stack.pop();
+          if (!top) add(li, 'error', `Unexpected '${ch}'`, { column: i });
+          else if (top.ch !== pairs[ch]) add(li, 'error', `Mismatched '${ch}' — expected closer for '${top.ch}' from line ${top.li + 1}`, { column: i });
+        }
+        i++;
+      }
+    }
+    stack.forEach(t => add(t.li, 'error', `Unclosed '${t.ch}'`, { column: t.i }));
+  }
+  if (id === 'yaml') lines.forEach((l, i) => { if (/^\t/.test(l)) add(i, 'error', 'Tabs are not allowed for YAML indentation'); });
+  if (id === 'python') lines.forEach((l, i) => {
+    if (/^\s*print\s+[^(=\s]/.test(l)) add(i, 'error', 'print is a function in Python 3 — use print(...)');
+  });
+  if (id === 'golang' && text.trim()) {
+    if (!/^\s*package\s+\w+/m.test(text)) add(0, 'error', 'Missing package clause');
+    ['fmt', 'strings', 'os', 'http', 'json', 'time'].forEach(p => {
+      const i = lines.findIndex(l => new RegExp('\\b' + p + '\\.\\w').test(l) && !/^\s*\/\//.test(l));
+      if (i >= 0 && !new RegExp('"([\\w/]+/)?' + p + '"').test(text)) add(i, 'error', `${p} is used but not imported`);
+    });
+  }
+  if (id === 'dockerfile' && text.trim() && !/^\s*(#.*\n|\s*\n|ARG .*\n)*\s*FROM\s/i.test(text)) add(0, 'error', 'Dockerfile must start with FROM');
+  return out;
+}
+const SEV = { error: 0, warning: 1, info: 2 };
+
+/* ---------- State ---------- */
+const DEFAULT_PREFS = { theme: 'auto', wrap: false, tabSize: 4, softTabs: false, fontSize: 13, lint: true, problems: true, sidebar: true, mdView: 'split' };
+const S = { tab: 'notes', current: null, notes: [], projects: [], prefs: Object.assign({}, DEFAULT_PREFS) };
+const noteById = id => S.notes.find(n => n.id === id);
+const curNote = () => noteById(S.current);
+const STATUSES = [['todo', 'To Do'], ['doing', 'In Progress'], ['done', 'Done']];
+const saveUI = () => local.set('ui', { tab: S.tab, current: S.current });
+const clone = v => JSON.parse(JSON.stringify(v));
+
+/* ---------- Sync: pending changes live in localStorage until the server confirms ---------- */
+// P.notes[id] = full note snapshot (+ _new when it must be POSTed, _base = the server version it
+// was edited from); P.del = ids to DELETE. bases[id] = last server-confirmed version of each note.
+const P = Object.assign({ notes: {}, del: [], projects: null, prefs: null }, local.get('pending', {}));
+const bases = {};
+const CID = newId('c'); // this tab; the server tags events with it so we can skip our own echoes
+const baseOf = n => ({ rev: n.rev || 0, title: n.title, lang: n.lang, projectId: n.projectId || null, content: n.content });
+let flushT = 0, flushing = false, flushAgain = false, retryMs = 1000, syncState = 'saved', storageWarned = false;
+function persistP() {
+  if (!local.set('pending', P) && !storageWarned) { storageWarned = true; toast('Browser storage is full — keep this tab open until “Saved”'); }
+}
+const hasPending = () => Object.keys(P.notes).length || P.del.length || P.projects || P.prefs;
+function markNote(n, isNew) {
+  const prev = P.notes[n.id];
+  P.notes[n.id] = Object.assign({}, n, { _new: !!(isNew || (prev && prev._new)), _base: bases[n.id] || null });
+  P.del = P.del.filter(x => x !== n.id);
+  persistP(); scheduleFlush();
+}
+function markDeleted(id) { delete P.notes[id]; delete bases[id]; if (!P.del.includes(id)) P.del.push(id); persistP(); scheduleFlush(); }
+function saveProjects() { P.projects = clone(S.projects); persistP(); scheduleFlush(); }
+function savePrefs() { P.prefs = Object.assign({}, S.prefs); persistP(); scheduleFlush(); }
+// Send right away: only one request is in flight at a time, so fast typing batches itself.
+// While offline, the backoff timer in flush() decides when to retry.
+function scheduleFlush(ms = 0) {
+  if (syncState === 'offline') return;
+  clearTimeout(flushT); flushT = setTimeout(flush, ms); setSync('saving');
+}
+function setSync(s) {
+  syncState = s;
+  const el = $('#stSaved'); if (!el) return;
+  el.textContent = s === 'saved' ? 'Saved' : s === 'saving' ? 'Saving…' : 'Offline — retrying';
+  el.classList.toggle('st-off', s === 'offline');
+}
+async function api(method, url, body) {
+  const headers = { 'X-Client-Id': CID };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(url, { method, credentials: 'same-origin', headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  if (!r.ok) { const e = new Error(method + ' ' + url + ' → ' + r.status); e.status = r.status; try { e.body = await r.json(); } catch (x) {} throw e; }
+  return r.status === 204 ? null : r.json();
+}
+// Full note for POST; for PUT, just the edit against the server version it started from.
+function noteBody(n, full) {
+  const b = { id: n.id, title: n.title, lang: n.lang, projectId: n.projectId || null, created: n.created };
+  if (full || !n._base) return Object.assign(b, { content: n.content, baseRev: n._base ? n._base.rev : 0 });
+  return Object.assign(b, { patch: diff1(n._base.content, n.content), baseRev: n._base.rev });
+}
+async function flush() {
+  clearTimeout(flushT);
+  if (flushing) { flushAgain = true; return; }
+  if (!hasPending()) { setSync('saved'); return; }
+  flushing = true;
+  try {
+    // projects first, so notes can link to a project created in the same batch
+    if (P.projects) { const v = P.projects; await api('PUT', '/api/projects', v); if (P.projects === v) P.projects = null; persistP(); }
+    for (const id of Object.keys(P.notes)) {
+      const snap = P.notes[id]; if (!snap) continue;
+      let res;
+      try {
+        if (snap._new) res = await api('POST', '/api/notes', noteBody(snap, true));
+        else {
+          try { res = await api('PUT', '/api/notes/' + encodeURIComponent(id), noteBody(snap)); }
+          catch (e) { if (e.status === 404) res = await api('POST', '/api/notes', noteBody(snap, true)); else throw e; }
+        }
+      } catch (e) {
+        // another device saved first: merge its version into ours, then send again
+        if (e.status === 409 && e.body) { onRemoteNote(e.body); flushAgain = true; continue; }
+        if (e.status === 400 || e.status === 413) { delete P.notes[id]; persistP(); toast(e.status === 413 ? `“${snap.title}” is over 5 MB and can't be saved` : `Couldn't save “${snap.title}”`); continue; }
+        throw e;
+      }
+      // the server now has exactly what we sent, at the revision it returned
+      if (res) { bases[id] = baseOf(Object.assign({}, snap, { rev: res.rev })); const n = noteById(id); if (n) n.rev = res.rev; }
+      if (P.notes[id] === snap) delete P.notes[id];
+      else if (P.notes[id]) { P.notes[id]._new = false; P.notes[id]._base = bases[id]; }
+      persistP();
+    }
+    for (const id of P.del.slice()) {
+      try { await api('DELETE', '/api/notes/' + encodeURIComponent(id)); } catch (e) { if (e.status !== 404) throw e; }
+      P.del = P.del.filter(x => x !== id); persistP();
+    }
+    if (P.prefs) { const v = P.prefs; await api('PUT', '/api/prefs', v); if (P.prefs === v) P.prefs = null; persistP(); }
+    retryMs = 1000;
+    setSync(hasPending() ? 'saving' : 'saved');
+  } catch (e) {
+    if (e.status === 401) { toLogin(); return; }
+    setSync('offline');
+    flushT = setTimeout(flush, retryMs); retryMs = Math.min(retryMs * 2, 30000);
+  } finally {
+    flushing = false;
+    if (flushAgain) { flushAgain = false; scheduleFlush(0); }
+  }
+}
+function toLogin() { location.href = '/login'; }
+
+/* ---------- Live sync between devices (Server-Sent Events) ---------- */
+// The single region where a and b differ: replace a[s, end) with text to get b.
+// Never splits an emoji (surrogate pair): the server couldn't decode half of one.
+function diff1(a, b) {
+  const n = Math.min(a.length, b.length), low = c => c >= 0xDC00 && c <= 0xDFFF; let s = 0, e = 0;
+  while (s < n && a.charCodeAt(s) === b.charCodeAt(s)) s++;
+  if (s > 0 && low(a.charCodeAt(s)) || s > 0 && low(b.charCodeAt(s))) s--;
+  while (e < n - s && a.charCodeAt(a.length - 1 - e) === b.charCodeAt(b.length - 1 - e)) e++;
+  if (e > 0 && (low(a.charCodeAt(a.length - e)) || low(b.charCodeAt(b.length - e)))) e--;
+  return { s, end: a.length - e, text: b.slice(s, b.length - e) };
+}
+// Three-way merge of two edits made from the same base. null when they touch the same spot.
+function merge3(base, mine, theirs) {
+  if (mine === base || mine === theirs) return theirs;
+  if (theirs === base) return mine;
+  const M = diff1(base, mine), T = diff1(base, theirs);
+  if (M.end <= T.s) return base.slice(0, M.s) + M.text + base.slice(M.end, T.s) + T.text + base.slice(T.end);
+  if (T.end <= M.s) return base.slice(0, T.s) + T.text + base.slice(T.end, M.s) + M.text + base.slice(M.end);
+  return null;
+}
+// Apply new text as one minimal edit, so the cursor and scroll position stay put and Ctrl+Z skips it.
+// The note's content is already updated, so the session's change handler sees nothing new to save.
+function setSessionText(sess, text) {
+  const cur = sess.getValue(); if (cur === text) return;
+  const d = diff1(cur, text), doc = sess.getDocument(), a = doc.indexToPosition(d.s), b = doc.indexToPosition(d.end);
+  const um = sess.getUndoManager(), rev = um.getRevision();
+  sess.mergeUndoDeltas = false;
+  sess.replace(new Range(a.row, a.column, b.row, b.column), d.text);
+  um.markIgnored(rev);
+}
+const sameNote = (a, b) => a.title === b.title && a.lang === b.lang && (a.projectId || null) === (b.projectId || null) && a.content === b.content;
+function onRemoteNote(r) {
+  if (!r || !r.id || P.del.includes(r.id)) return;
+  if (bases[r.id] && r.rev <= bases[r.id].rev) return; // already have it
+  const n = noteById(r.id), pend = P.notes[r.id], base = (pend && pend._base) || bases[r.id];
+  bases[r.id] = baseOf(r);
+  if (!n) { S.notes.push(Object.assign({}, r)); afterRemote(r.id); return; }
+  const merged = Object.assign({}, r); let clash = false;
+  if (pend) {
+    const b = base || r;
+    for (const k of ['title', 'lang', 'projectId']) if ((n[k] || null) !== (b[k] || null)) merged[k] = n[k];
+    const c = merge3(b.content, n.content, r.content);
+    if (c == null) { merged.content = n.content; clash = true; } else merged.content = c;
+  }
+  Object.assign(n, merged);
+  if (pend) { if (sameNote(n, r)) { delete P.notes[r.id]; persistP(); } else markNote(n); }
+  const sess = sessions.get(r.id); if (sess) setSessionText(sess, n.content);
+  afterRemote(r.id);
+  if (clash) toast(`“${n.title}” was edited on two devices at the same spot — kept this device's text`);
+}
+// A patch event: rebuild the new text from our copy of the previous revision.
+function onRemotePatch(m) {
+  const b = bases[m.id];
+  if (!b || m.rev !== b.rev + 1) { if (!b || m.rev > b.rev) resync(); return; } // missed an event: catch up
+  const content = b.content.slice(0, m.s) + m.text + b.content.slice(m.end);
+  const n = noteById(m.id);
+  onRemoteNote({ id: m.id, rev: m.rev, updated: m.updated, title: m.title, lang: m.lang, projectId: m.projectId, content, created: n ? n.created : m.updated });
+}
+// The text itself is applied immediately; everything else redraws at most once per frame.
+const remoteIds = new Set(); let remoteFrame = 0;
+function afterRemote(id) {
+  remoteIds.add(id);
+  if (!remoteFrame) remoteFrame = document.hidden ? setTimeout(drawRemote, 100) : requestAnimationFrame(drawRemote);
+}
+function drawRemote() {
+  remoteFrame = 0;
+  if (remoteIds.has(S.current) && curNote()) {
+    const n = curNote(), ti = $('#titleInput');
+    if (ti && document.activeElement !== ti && ti.value !== n.title) ti.value = n.title;
+    const sub = $('#tbSub'); if (sub) sub.textContent = 'Edited ' + fmtDate(n.updated);
+    applyMode(editor.session, modeOf(n));
+    renderLangSelect(); renderProjSel(); renderPreview(); queueStatus();
+    clearTimeout(lintT); lintT = setTimeout(runLint, 300);
+  }
+  remoteIds.clear();
+  renderSidebar(); if (S.tab === 'projects' && !editing) renderBoard();
+}
+function onRemoteDelete(id, quiet) {
+  delete bases[id];
+  const i = S.notes.findIndex(n => n.id === id); if (i < 0) return;
+  const [n] = S.notes.splice(i, 1); delete P.notes[id]; persistP(); sessions.delete(id);
+  if (!S.notes.length) { const b = blankNote(); S.notes.push(b); markNote(b, true); }
+  if (S.current === id) openNote(S.notes.slice().sort((a, b) => b.updated - a.updated)[0].id);
+  renderSidebar(); if (S.tab === 'projects' && !editing) renderBoard();
+  if (!quiet) toast(`“${n.title || 'Untitled'}” was deleted on another device`);
+}
+function onRemoteProjects(ps) {
+  if (P.projects || !Array.isArray(ps)) return; // our own unsent board change wins (last write)
+  S.projects = ps;
+  if (S.tab === 'projects' && !editing) renderBoard();
+  renderSidebar(); renderProjSel();
+}
+function onRemotePrefs(p) {
+  if (P.prefs || !p) return;
+  const wasLint = S.prefs.lint;
+  S.prefs = Object.assign({}, DEFAULT_PREFS, p);
+  applyTheme(); applyEditorPrefs(); renderPreview(); renderProblems(); queueStatus();
+  if (wasLint !== S.prefs.lint) { editor.session.setUseWorker(S.prefs.lint); hookWorker(editor.session); runLint(); }
+}
+let resyncing = false;
+// After (re)connecting, catch up on anything missed while offline or asleep.
+async function resync() {
+  if (resyncing) return; resyncing = true;
+  try {
+    const st = await api('GET', '/api/state');
+    const ids = new Set(st.notes.map(n => n.id));
+    st.notes.forEach(onRemoteNote);
+    S.notes.filter(n => !ids.has(n.id) && bases[n.id] && !(P.notes[n.id] && P.notes[n.id]._new)).forEach(n => onRemoteDelete(n.id));
+    if (JSON.stringify(st.projects) !== JSON.stringify(S.projects)) onRemoteProjects(st.projects);
+    if (JSON.stringify(Object.assign({}, DEFAULT_PREFS, st.prefs)) !== JSON.stringify(S.prefs)) onRemotePrefs(st.prefs);
+  } catch (e) { if (e.status === 401) toLogin(); }
+  finally { resyncing = false; }
+}
+function connectEvents() {
+  const es = new EventSource('/api/events');
+  es.addEventListener('hello', resync);
+  es.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.origin === CID) return;
+    if (m.type === 'patch') onRemotePatch(m);
+    else if (m.type === 'note') onRemoteNote(m.note);
+    else if (m.type === 'noteDeleted') onRemoteDelete(m.id);
+    else if (m.type === 'projects') onRemoteProjects(m.projects);
+    else if (m.type === 'prefs') onRemotePrefs(m.prefs);
+  };
+  // the browser retries by itself; it gives up only on an HTTP error (e.g. 401 after sign-out)
+  es.onerror = () => { if (es.readyState === EventSource.CLOSED) { resync(); setTimeout(connectEvents, 5000); } };
+}
+async function lock() { await flush().catch(() => {}); const f = document.createElement('form'); f.method = 'post'; f.action = '/logout'; document.body.appendChild(f); f.submit(); }
+
+/* ---------- Theme ---------- */
+const mq = window.matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function applyTheme() {
+  const t = S.prefs.theme === 'auto' ? (mq.matches ? 'dark' : 'light') : S.prefs.theme;
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('kn.theme', S.prefs.theme); } catch (e) {}
+  const b = $('#btnTheme'); if (b) { b.innerHTML = S.prefs.theme === 'auto' ? I.auto : t === 'dark' ? I.moon : I.sun; b.title = 'Appearance: ' + S.prefs.theme[0].toUpperCase() + S.prefs.theme.slice(1); }
+  $$('[data-theme-opt]').forEach(x => x.classList.toggle('on', x.dataset.themeOpt === S.prefs.theme));
+  if (editor) editor.setTheme({ cssClass: 'ace-klout', isDark: t === 'dark', cssText: '' });
+  if (editor) { mmLast.length = 0; renderPreview(); }
+}
+mq.addEventListener('change', applyTheme);
+function setTheme(t) { S.prefs.theme = t; applyTheme(); savePrefs(); }
+function cycleTheme() { const o = ['auto', 'light', 'dark']; setTheme(o[(o.indexOf(S.prefs.theme) + 1) % 3]); }
+
+/* ---------- Toast (undo) ---------- */
+let toastT = 0;
+function toast(msg, undo) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button class="btn-link" id="toastUndo">Undo</button>' : '');
+  t.hidden = false;
+  if (undo) $('#toastUndo').onclick = () => { t.hidden = true; undo(); };
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 6000);
+}
+
+/* ---------- Tabs ---------- */
+function setTab(t) {
+  S.tab = t;
+  $$('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); });
+  $('#viewNotes').hidden = t !== 'notes';
+  $('#viewProjects').hidden = t !== 'projects';
+  document.body.dataset.tab = t;
+  renderSidebar(); renderTitle(); renderProjSel();
+  if (t === 'projects') renderBoard(); else if (editor) editor.resize();
+  saveUI();
+}
+
+/* ---------- Sidebar ---------- */
+let sbFilter = '';
+function fmtDate(ts) {
+  const d = new Date(ts), n = new Date();
+  if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString([], { day: '2-digit', month: 'short' });
+}
+function renderSidebar() {
+  const list = $('#sbList'); if (!list) return;
+  const q = sbFilter.toLowerCase();
+  if (S.tab === 'notes') {
+    $('#sbSearch').placeholder = 'Search notes';
+    const items = S.notes.filter(n => !q || n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
+    list.innerHTML = `<div class="sb-group">Notes <span class="sb-count">${S.notes.length}</span></div>` + (items.map(n => {
+      const first = n.content.slice(0, 400).split('\n').find(l => l.trim()) || 'No additional text';
+      const pj = n.projectId && S.projects.find(p => p.id === n.projectId);
+      return `<div class="sb-item ${n.id === S.current ? 'sel' : ''}" data-note="${n.id}" role="button" tabindex="0" title="${esc(n.title || 'Untitled')}">
+        <span class="sb-icon">${I.doc}</span>
+        <span class="sb-text"><span class="sb-title">${esc(n.title || 'Untitled')}</span><span class="sb-sub"><b>${fmtDate(n.updated)}</b>${pj ? `<span class="sb-proj">${esc(pj.name)}</span>` : ''} ${esc(first.trim().slice(0, 60))}</span></span></div>`;
+    }).join('') || '<div class="sb-empty">No notes found</div>');
+    $('#sbNew').title = 'New note (' + ALT + 'N)';
+  } else {
+    $('#sbSearch').placeholder = 'Search projects';
+    const items = S.projects.filter(p => !q || p.name.toLowerCase().includes(q) || p.tasks.some(t => t.text.toLowerCase().includes(q)));
+    list.innerHTML = `<div class="sb-group">Projects <span class="sb-count">${S.projects.length}</span></div>` + (items.map(p => {
+      const done = p.tasks.filter(t => t.status === 'done').length, open = p.tasks.length - done;
+      return `<div class="sb-item ${p.id === selProject ? 'sel' : ''}" data-proj="${p.id}" role="button" tabindex="0" title="${esc(p.name)}">
+        <span class="sb-icon">${I.folder}</span>
+        <span class="sb-text"><span class="sb-title">${esc(p.name)}</span><span class="sb-sub">${done}/${p.tasks.length} done</span></span>
+        <span class="sb-badge" title="${open} open task${open === 1 ? '' : 's'}">${open}</span></div>`;
+    }).join('') || '<div class="sb-empty">No projects found</div>');
+    $('#sbNew').title = 'New project';
+  }
+}
+
+/* ---------- Notes: Ace editor ---------- */
+let editor = null, Range = null, UndoManager = null;
+const sessions = new Map();
+let problems = [], custom = [];
+function setupAce() {
+  ace.config.set('basePath', STATIC + '/vendor/ace');
+  modelist = ace.require('ace/ext/modelist');
+  Range = ace.require('ace/range').Range;
+  UndoManager = ace.require('ace/undomanager').UndoManager;
+  ace.require('ace/ext/language_tools');
+  // Like the prototype: in the live popup, Enter on a suggestion equal to the typed word is a
+  // newline (so "main" + Enter doesn't expand the main snippet). Ctrl+Space / Tab still insert it.
+  // Must be patched before ace.edit(), which creates the Autocomplete instance.
+  ace.require('ace/autocomplete').Autocomplete.prototype.commands.Return = ed => {
+    const c = ed.completer, it = c.popup && c.popup.getData(c.popup.getRow());
+    if (c.autoShown && it && (it.caption || it.value) === (c.completions && c.completions.filterText)) { c.detach(); return false; }
+    return c.insertMatch();
+  };
+  editor = ace.edit('ace', {
+    theme: { cssClass: 'ace-klout', isDark: isDark(), cssText: '' },
+    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace',
+    fontSize: S.prefs.fontSize,
+    enableBasicAutocompletion: true, enableLiveAutocompletion: true, enableSnippets: true,
+    liveAutocompletionThreshold: 2,
+    highlightActiveLine: true, showPrintMargin: false, animatedScroll: false, fadeFoldWidgets: false,
+    scrollPastEnd: 0.5, displayIndentGuides: true, showFoldWidgets: true
+  });
+  editor.renderer.$cursorLayer.setBlinking(false);
+
+  editor.renderer.setScrollMargin(8, 8, 0, 0);
+  editor.renderer.setPadding(12);
+  editor.container.setAttribute('aria-label', 'Note content');
+  editor.textInput.getElement().setAttribute('aria-label', 'Note content');
+
+  // Go snippets on top of Ace's own
+  const sm = ace.require('ace/snippets').snippetManager;
+  sm.register(sm.parseSnippetFile([
+    'snippet iferr', '\tif err != nil {', '\t\treturn ${1:err}', '\t}',
+    'snippet main', '\tpackage main', '\t', '\tfunc main() {', '\t\t${1}', '\t}',
+    'snippet fori', '\tfor ${1:i} := 0; ${1:i} < ${2:n}; ${1:i}++ {', '\t\t${3}', '\t}',
+    'snippet handler', '\tfunc ${1:handler}(w http.ResponseWriter, r *http.Request) {', '\t\t${2}', '\t}'
+  ].join('\n')), 'golang');
+
+  // Ctrl+K belongs to the palette (Ace binds it to "find next"); F3 / Shift+F3 instead
+  editor.commands.bindKey('Ctrl-K', null);
+  editor.commands.bindKey('Ctrl-Shift-K', null);
+  editor.commands.bindKey('F3', 'findnext');
+  editor.commands.bindKey('Shift-F3', 'findprevious');
+  const cmd = (name, key, exec) => editor.commands.addCommand({ name, bindKey: { win: key, mac: key }, exec, readOnly: true });
+  cmd('find', 'Ctrl-F', openFind);
+  cmd('knPalette', 'Ctrl-K', openPalette);
+  cmd('knSave', 'Ctrl-S', saveNow);
+  cmd('knNotes', 'Alt-1', () => setTab('notes'));
+  cmd('knProjects', 'Alt-2', () => setTab('projects'));
+  cmd('knNew', 'Alt-N', () => newNote());
+  cmd('knWrap', 'Alt-Z', toggleWrap);
+
+  editor.on('changeSelection', queueStatus);
+  editor.on('blur', () => { if (hasPending()) flush(); });
+  $('#editor').addEventListener('click', e => { if (e.target.closest('.ace_gutter-cell.ace_error, .ace_gutter-cell.ace_warning')) S.prefs.problems || togglePanel(true); });
+}
+function createSession(n) {
+  const id = n.id;
+  const sess = ace.createEditSession(n.content, 'ace/mode/text');
+  sess.setUseWorker(false);
+  sess.on('change', () => queueEdit(id));
+  sess.on('changeMode', () => { hookWorker(sess); if (sess === editor.session) runLint(); });
+  sess.on('changeScrollTop', () => { if (sess === editor.session) syncPreviewScroll(); });
+  sessions.set(id, sess);
+  return sess;
+}
+function hookWorker(sess) {
+  const w = sess.$worker; if (!w || w.knHooked) return;
+  w.knHooked = true;
+  // Ace's own listener runs first and sets the worker's annotations; this one merges in ours.
+  w.on('annotate', e => { sess.knWorker = e.data || []; if (sess === editor.session) applyAnnotations(); });
+  w.on('terminate', () => { sess.knWorker = []; });
+}
+function applySessionPrefs(sess) {
+  sess.setTabSize(S.prefs.tabSize); sess.setUseSoftTabs(S.prefs.softTabs); sess.setUseWrapMode(S.prefs.wrap);
+}
+function applyMode(sess, m) { if (sess.$modeId !== 'ace/mode/' + m) sess.setMode('ace/mode/' + m); }
+let editQ = new Set(), sbT = 0, lintT = 0;
+function queueEdit(id) {
+  if (editQ.has(id)) return;
+  editQ.add(id);
+  queueMicrotask(() => { editQ.delete(id); commitEdit(id); });
+}
+function commitEdit(id) {
+  const n = noteById(id), sess = sessions.get(id); if (!n || !sess) return;
+  const v = sess.getValue(); if (v === n.content) return;
+  n.content = v; n.updated = now(); markNote(n);
+  if (id !== S.current) return;
+  renderPreview(); queueStatus();
+  clearTimeout(lintT); lintT = setTimeout(runLint, 300);
+  clearTimeout(sbT); sbT = setTimeout(() => { renderSidebar(); renderLangSelect(); const s = $('#tbSub'); if (s) s.textContent = 'Edited ' + fmtDate(n.updated); }, 400);
+}
+function runLint() {
+  clearTimeout(lintT);
+  const n = curNote(); if (!n || !editor) return;
+  const m = modeOf(n); applyMode(editor.session, m);
+  custom = S.prefs.lint ? lint(editor.session.getValue(), m) : [];
+  applyAnnotations();
+}
+function applyAnnotations() {
+  const sess = editor.session, m = modeOf(curNote() || {});
+  // Ace's own checkers also report style warnings (missing semicolons, …); keep only their errors
+  const w = S.prefs.lint ? (sess.knWorker || []).filter(a => a.type === 'error') : [];
+  const c = m === 'json' && w.some(a => a.type === 'error') ? custom.filter(a => !a.json) : custom;
+  problems = w.concat(c).sort((a, b) => a.row - b.row || SEV[a.type] - SEV[b.type]);
+  sess.setAnnotations(problems);
+  renderProblems(); queueStatus();
+}
+function renderTitle() {
+  const t = $('#tbTitle'); if (!t) return;
+  if (S.tab === 'notes') {
+    const n = curNote();
+    t.innerHTML = `<input id="titleInput" class="title-input" value="${esc(n ? n.title : '')}" spellcheck="false" autocomplete="off" aria-label="Note title" placeholder="Untitled"><span class="tb-sub" id="tbSub">${n ? 'Edited ' + fmtDate(n.updated) : ''}</span>`;
+    const ti = $('#titleInput');
+    ti.oninput = () => { const n = curNote(); if (!n) return; n.title = ti.value; n.updated = now(); markNote(n); runLint(); renderLangSelect(); renderPreview(); renderSidebar(); };
+    ti.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); editor.focus(); } };
+  } else {
+    const total = S.projects.reduce((a, p) => a + p.tasks.length, 0), done = S.projects.reduce((a, p) => a + p.tasks.filter(t => t.status === 'done').length, 0);
+    t.innerHTML = `<span class="title-static">Projects</span><span class="tb-sub">${done} of ${total} tasks done</span>`;
+  }
+}
+function renderProjSel() {
+  const sel = $('#projSel'), n = curNote(); if (!sel || !n) return;
+  if (n.projectId && !S.projects.some(p => p.id === n.projectId)) n.projectId = null;
+  sel.innerHTML = '<option value="">No project</option>' + S.projects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  sel.value = n.projectId || '';
+  $('#btnProjLink').hidden = !n.projectId;
+}
+let langBuilt = false;
+function renderLangSelect() {
+  const sel = $('#langSel'), n = curNote(); if (!sel || !n || !modelist) return;
+  if (!langBuilt) {
+    langBuilt = true;
+    sel.innerHTML = '<option value="auto"></option>' + modelist.modes.slice().sort((a, b) => a.caption.localeCompare(b.caption)).map(m => `<option value="${m.name}">${esc(m.caption)}</option>`).join('');
+  }
+  sel.options[0].textContent = 'Auto · ' + modeName(detectLang(n.title, n.content));
+  sel.value = n.lang && modeInfo(n.lang) ? n.lang : 'auto';
+}
+function setLang(m) { const n = curNote(); if (!n) return; n.lang = m; markNote(n); runLint(); renderLangSelect(); renderPreview(); }
+function applyEditorPrefs() {
+  if (editor) { editor.setFontSize(S.prefs.fontSize); applySessionPrefs(editor.session); }
+  $('#btnWrap').classList.toggle('on', S.prefs.wrap);
+  document.body.classList.toggle('no-sidebar', !S.prefs.sidebar);
+  renderSettings();
+}
+function renderSettings() {
+  $$('[data-indent]').forEach(b => b.classList.toggle('on', (b.dataset.indent === 'spaces') === S.prefs.softTabs));
+  $('#optTab').value = S.prefs.tabSize; $('#optFont').value = S.prefs.fontSize;
+  $('#optWrap').checked = S.prefs.wrap; $('#optLint').checked = S.prefs.lint;
+}
+function setPref(k, v) { S.prefs[k] = v; applyEditorPrefs(); savePrefs(); queueStatus(); if (k === 'lint') { editor.session.setUseWorker(v); hookWorker(editor.session); runLint(); } }
+function toggleWrap() { setPref('wrap', !S.prefs.wrap); }
+function openNote(id, focus) {
+  const n = noteById(id); if (!n) return;
+  const prev = editor.session;
+  S.current = id; saveUI();
+  const sess = sessions.get(id) || createSession(n);
+  if (prev !== sess) prev.setUseWorker(false);
+  applySessionPrefs(sess);
+  applyMode(sess, modeOf(n));
+  editor.setSession(sess);
+  sess.setUseWorker(S.prefs.lint); hookWorker(sess);
+  mmLast.length = 0;
+  renderTitle(); renderLangSelect(); renderProjSel(); runLint(); renderPreview(); renderSidebar();
+  closeMobileSidebar();
+  if (focus) editor.focus();
+}
+function blankNote(projectId) { const t = now(); return { id: newId('n'), title: 'Untitled.txt', lang: 'auto', projectId: projectId || null, content: '', created: t, updated: t }; }
+function newNote(projectId) {
+  const n = blankNote(typeof projectId === 'string' ? projectId : null);
+  S.notes.unshift(n); markNote(n, true);
+  setTab('notes'); openNote(n.id);
+  const ti = $('#titleInput'); ti.focus(); ti.setSelectionRange(0, ti.value.lastIndexOf('.') > 0 ? ti.value.lastIndexOf('.') : ti.value.length);
+}
+function deleteNote(id) {
+  const idx = S.notes.findIndex(n => n.id === id); if (idx < 0) return;
+  const [n] = S.notes.splice(idx, 1); markDeleted(n.id);
+  if (!S.notes.length) { const b = blankNote(); S.notes.push(b); markNote(b, true); }
+  if (S.current === id) openNote(S.notes.slice().sort((a, b) => b.updated - a.updated)[0].id);
+  else renderSidebar();
+  if (S.tab === 'projects') renderBoard();
+  toast(`Deleted “${n.title || 'Untitled'}”`, () => {
+    if (n.projectId && !S.projects.some(p => p.id === n.projectId)) n.projectId = null;
+    S.notes.splice(Math.min(idx, S.notes.length), 0, n); markNote(n, true);
+    if (S.tab === 'notes') openNote(n.id); else { renderBoard(); renderSidebar(); }
+  });
+}
+function openFind() {
+  setTab('notes');
+  if (mdView() === 'preview' && isMd()) setMdView(phone.matches ? 'edit' : 'split');
+  ace.require('ace/ext/searchbox').Search(editor, true);
+}
+function saveNow() { flush().then(() => { if (syncState === 'saved') toast('All changes saved'); }); }
+function gotoProblem(row, col) { editor.focus(); editor.gotoLine(row + 1, col || 0, false); editor.scrollToLine(row, true, false); }
+
+/* ---------- Status bar + problems ---------- */
+let statusQ = false;
+function queueStatus() { if (statusQ) return; statusQ = true; queueMicrotask(() => { statusQ = false; renderStatus(); }); }
+function renderStatus() {
+  const el = $('#status'), n = curNote(); if (!el || !n || !editor) return;
+  const c = editor.getCursorPosition(), sel = editor.session.getTextRange(editor.getSelectionRange()).length;
+  const e = problems.length;
+  el.innerHTML = `<button class="st-item st-prob ${e ? 'has-err' : ''}" id="stProb" title="Toggle problems" aria-label="${e} errors">${I.err}<span>${e}</span></button>
+    <span class="st-item">Ln ${c.row + 1}, Col ${c.column + 1}${sel ? ` (${sel} selected)` : ''}</span>
+    <span class="st-sep"></span>
+    <span class="st-item st-hide-sm">${n.content.length} chars · ${editor.session.getLength()} lines</span>
+    <button class="st-item" id="stIndent" title="Toggle tabs/spaces">${S.prefs.softTabs ? 'Spaces' : 'Tab Size'}: ${S.prefs.tabSize}</button>
+    <span class="st-item st-hide-sm">UTF-8</span><span class="st-item st-hide-sm">LF</span>
+    <button class="st-item st-lang" id="stLang" title="Change language">${esc(modeName(modeOf(n)))}</button>
+    <span class="st-item st-saved" id="stSaved"></span>`;
+  setSync(syncState);
+}
+function renderProblems() {
+  const el = $('#problems'); if (!el) return;
+  const was = el.hidden;
+  el.hidden = !S.prefs.problems || !problems.length;
+  el.innerHTML = `<div class="pr-head">Problems <span class="pr-count">${problems.length}</span><button class="icon-btn sm" id="prClose" title="Hide" aria-label="Hide problems">${I.x}</button></div>` +
+    problems.slice(0, 200).map(p => `<button class="pr-row pr-${p.type}" data-row="${p.row}" data-col="${p.column || 0}"><span class="pr-ic">${p.type === 'error' ? I.err : p.type === 'warning' ? I.warn : I.info}</span><span class="pr-msg">${esc(p.text)}</span><span class="pr-ln">Ln ${p.row + 1}</span></button>`).join('');
+  if (was !== el.hidden && editor) editor.resize();
+}
+function togglePanel(on) { S.prefs.problems = on; renderProblems(); savePrefs(); }
+
+/* ---------- Markdown live preview (+ Mermaid) ---------- */
+const modeCache = {}, modeLoading = {};
+function fenceMode(l) {
+  l = (l || '').toLowerCase(); if (!l || !modelist) return null;
+  const m = FENCE_ALIAS[l] || (modeInfo(l) ? l : modelist.getModeForPath('x.' + l).name);
+  return m && m !== 'text' && modeInfo(m) ? m : null;
+}
+function hlBlock(code, m) {
+  if (!modeCache[m] && !modeLoading[m]) {
+    // the callback runs synchronously if the mode is already loaded, async otherwise
+    let sync = true;
+    modeLoading[m] = true;
+    ace.config.loadModule('ace/mode/' + m, mod => { if (mod && mod.Mode) { modeCache[m] = new mod.Mode(); if (!sync) renderPreview(); } });
+    sync = false;
+  }
+  const mode = modeCache[m];
+  if (!mode) return esc(code);
+  const tk = mode.getTokenizer(); let state = 'start';
+  return code.split('\n').map(line => {
+    const r = tk.getLineTokens(line, state); state = r.state;
+    return r.tokens.map(t => t.type === 'text' ? esc(t.value) : `<span class="${t.type.split('.').map(c => 'ace_' + c).join(' ')}">${esc(t.value)}</span>`).join('');
+  }).join('\n');
+}
+const safeUrl = u => /^(https?:|mailto:|#|\/(?!\/))/i.test(u);
+function mdInline(s) {
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  s = esc(s)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => safeUrl(u) ? `<img alt="${a}" src="${u}">` : a)
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => safeUrl(u) ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>` : t)
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_]+)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\*)/g, '$1<em>$2</em>').replace(/(^|[^_\w])_([^_\s][^_]*)_(?!\w)/g, '$1<em>$2</em>')
+    .replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
+}
+function mdList(lines, i) {
+  const base = lines[i].match(/^\s*/)[0].length; const ordered = /^\s*\d/.test(lines[i]); let html = '';
+  while (i < lines.length) {
+    const l = lines[i]; const m = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+    if (!m) { if (l.trim() && /^\s+/.test(l) && html) { html = html.replace(/<\/li>$/, ' ' + mdInline(l.trim()) + '</li>'); i++; continue; } break; }
+    const ind = m[1].length;
+    if (ind < base) break;
+    if (ind > base) { const r = mdList(lines, i); html = html.replace(/<\/li>$/, r.html + '</li>'); i = r.next; continue; }
+    if (/^\d/.test(m[2]) !== ordered) break;
+    let text = m[3], cb = ''; const t = text.match(/^\[([ xX])\]\s+(.*)$/);
+    if (t) { cb = `<input type="checkbox" class="md-task" data-line="${i}" ${t[1] !== ' ' ? 'checked' : ''} aria-label="Toggle task">`; text = t[2]; }
+    html += `<li${t ? ' class="task"' : ''} data-line="${i}">${cb}${mdInline(text)}</li>`; i++;
+  }
+  return { html: `<${ordered ? 'ol' : 'ul'}>${html}</${ordered ? 'ol' : 'ul'}>`, next: i };
+}
+function mdRender(src, off = 0) {
+  const lines = src.split('\n'); let i = 0, out = ''; const para = []; let pStart = 0;
+  const flushP = () => { if (para.length) { out += `<p data-line="${pStart + off}">${mdInline(para.join(' '))}</p>`; para.length = 0; } };
+  const row = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  while (i < lines.length) {
+    const l = lines[i]; let m;
+    if ((m = l.match(/^\s*(```|~~~)\s*([\w+#.-]*)/))) {
+      flushP(); const fence = m[1], lang = m[2], s = i, buf = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence)) { buf.push(lines[i]); i++; }
+      i++; const code = buf.join('\n');
+      if (lang.toLowerCase() === 'mermaid') out += `<div class="md-mermaid" data-line="${s + off}" data-src="${esc(code)}"></div>`;
+      else { const fm = fenceMode(lang); out += `<pre class="md-code" data-line="${s + off}"><code>${fm ? hlBlock(code, fm) : esc(code)}</code></pre>`; }
+      continue;
+    }
+    if (!l.trim()) { flushP(); i++; continue; }
+    if ((m = l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/))) { flushP(); const n = m[1].length; out += `<h${n} data-line="${i + off}">${mdInline(m[2])}</h${n}>`; i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flushP(); out += '<hr>'; i++; continue; }
+    if (/^\s*>/.test(l)) { flushP(); const s = i, buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; } out += `<blockquote data-line="${s + off}">${mdRender(buf.join('\n'), s + off)}</blockquote>`; continue; }
+    if (l.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      flushP(); const head = row(l), al = row(lines[i + 1]).map(c => c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : ''); const s = i; i += 2; let body = '';
+      const cell = (tag, c, k) => `<${tag}${al[k] ? ` style="text-align:${al[k]}"` : ''}>${mdInline(c)}</${tag}>`;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { body += '<tr>' + row(lines[i]).map((c, k) => cell('td', c, k)).join('') + '</tr>'; i++; }
+      out += `<div class="md-table" data-line="${s + off}"><table><thead><tr>${head.map((c, k) => cell('th', c, k)).join('')}</tr></thead><tbody>${body}</tbody></table></div>`; continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) { flushP(); const r = mdList(lines, i); out += r.html.replace(/data-line="(\d+)"/g, (_, n) => `data-line="${+n + off}"`); i = r.next; continue; }
+    if (!para.length) pStart = i; para.push(l.trim()); i++;
+  }
+  flushP(); return out;
+}
+let mermaidState = 0, mmSeq = 0, mmGen = 0, mmTheme = '';
+const mmCache = new Map(), mmLast = [];
+function loadMermaid() {
+  if (mermaidState) return; mermaidState = 1;
+  const s = document.createElement('script'); s.src = STATIC + '/vendor/mermaid/mermaid.min.js';
+  s.onload = () => { mermaidState = window.mermaid ? 2 : -1; renderPreview(); };
+  s.onerror = () => { mermaidState = -1; renderPreview(); };
+  document.head.appendChild(s);
+}
+function mmVars(dark) {
+  return dark
+    ? { darkMode: true, background: '#1E1E1E', primaryColor: '#2E2E30', primaryBorderColor: '#4A4A4D', primaryTextColor: '#F2F2F7', secondaryColor: '#262628', tertiaryColor: '#232325', lineColor: '#8E8E93', textColor: '#E5E5EA', noteBkgColor: '#2A2A2C', noteBorderColor: '#4A4A4D', noteTextColor: '#E5E5EA', clusterBkg: '#232325', clusterBorder: '#3A3A3C', edgeLabelBackground: '#1E1E1E', fontSize: '13px' }
+    : { darkMode: false, background: '#FFFFFF', primaryColor: '#FFFFFF', primaryBorderColor: '#C7C7CC', primaryTextColor: '#1D1D1F', secondaryColor: '#F4F4F5', tertiaryColor: '#FAFAFA', lineColor: '#8E8E93', textColor: '#1D1D1F', noteBkgColor: '#F4F4F5', noteBorderColor: '#D1D1D6', noteTextColor: '#1D1D1F', clusterBkg: '#FAFAFA', clusterBorder: '#E5E5EA', edgeLabelBackground: '#FFFFFF', fontSize: '13px' };
+}
+async function renderMermaid(root) {
+  const els = $$('.md-mermaid', root); if (!els.length) return;
+  els.forEach((el, k) => { if (mmLast[k]) el.innerHTML = mmLast[k]; });
+  if (mermaidState !== 2) {
+    loadMermaid();
+    els.forEach(el => { if (mermaidState === -1) el.innerHTML = `<div class="mm-err">Mermaid couldn't load. Showing source.</div><pre class="md-code"><code>${esc(el.dataset.src)}</code></pre>`; else if (!el.innerHTML) el.innerHTML = '<div class="mm-wait">Rendering diagram…</div>'; });
+    return;
+  }
+  const dark = isDark(), gen = ++mmGen, theme = dark ? 'd' : 'l';
+  if (mmTheme !== theme) {
+    mmTheme = theme;
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', look: 'classic', fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif', themeVariables: mmVars(dark), htmlLabels: false, flowchart: { curve: 'basis', htmlLabels: false } });
+  }
+  for (let k = 0; k < els.length; k++) {
+    const el = els[k], src = el.dataset.src, key = theme + '|' + src;
+    let html = mmCache.get(key), ok = !!html;
+    if (!html) {
+      const id = 'mm' + (++mmSeq);
+      try { const r = await window.mermaid.render(id, src); html = r.svg; ok = true; if (mmCache.size > 50) mmCache.clear(); mmCache.set(key, html); }
+      catch (e) { html = `<div class="mm-err" title="${esc(String(e && e.message || e))}">${esc(String(e && e.message || e).split('\n')[0])}</div>` + (mmLast[k] || ''); const j = document.getElementById('d' + id); if (j) j.remove(); }
+      if (gen !== mmGen) return; // a newer render started while this one was waiting
+    }
+    if (ok) mmLast[k] = html;
+    if (el.isConnected) el.innerHTML = html;
+  }
+}
+const isMd = () => { const n = curNote(); return !!n && modeOf(n) === 'markdown'; };
+// Phones get Edit | Preview only, remembered on that device (a stacked split leaves both halves too small).
+const phone = matchMedia('(max-width:820px)');
+const mdView = () => phone.matches ? (local.get('mdViewSm', 'edit') === 'preview' ? 'preview' : 'edit') : (S.prefs.mdView || 'split');
+function setMdView(v) { if (phone.matches) local.set('mdViewSm', v); else { S.prefs.mdView = v; savePrefs(); } renderPreview(); }
+function applyMdMode() {
+  const body = $('.ed-body'), seg = $('#mdSeg');
+  const md = isMd(), mode = md ? mdView() : 'edit';
+  const cls = 'mode-' + mode;
+  if (!body.classList.contains(cls)) {
+    body.classList.remove('mode-edit', 'mode-split', 'mode-preview'); body.classList.add(cls);
+    if (editor) editor.resize();
+  }
+  seg.hidden = !md; $$('[data-mdview]', seg).forEach(b => b.classList.toggle('on', b.dataset.mdview === mode));
+}
+function renderPreview() {
+  const pv = $('#mdPreview'); if (!pv || !editor) return;
+  applyMdMode();
+  if (!isMd() || mdView() === 'edit') return;
+  const top = pv.scrollTop;
+  pv.innerHTML = mdRender(editor.session.getValue()) || '<p class="md-empty">Nothing to preview yet.</p>';
+  pv.scrollTop = top;
+  renderMermaid(pv);
+}
+function syncPreviewScroll() {
+  const pv = $('#mdPreview'); if (!pv || mdView() !== 'split' || !isMd()) return;
+  const r = editor.renderer, max = Math.max(1, editor.session.getScreenLength() * r.lineHeight - r.$size.scrollerHeight);
+  pv.scrollTop = Math.min(1, editor.session.getScrollTop() / max) * (pv.scrollHeight - pv.clientHeight);
+}
+function previewClick(e) {
+  const cb = e.target.closest('.md-task'); if (!cb) return;
+  const row = +cb.dataset.line, sess = editor.session, line = sess.getLine(row);
+  const nl = line.replace(/\[([ xX])\]/, (_, c) => c === ' ' ? '[x]' : '[ ]');
+  if (nl !== line) sess.replace(new Range(row, 0, row, line.length), nl);
+}
+
+/* ---------- Projects board ---------- */
+let selProject = null, dragId = null, editing = null;
+function renderBoard() {
+  const b = $('#board'); if (!b) return;
+  const q = sbFilter.toLowerCase();
+  // keep focus + caret in a scratch memo across re-renders
+  const ae = document.activeElement, memo = ae && ae.dataset && ae.dataset.memo ? { id: ae.dataset.memo, s: ae.selectionStart, e: ae.selectionEnd } : null;
+  b.innerHTML = S.projects.map(p => {
+    const done = p.tasks.filter(t => t.status === 'done').length; const pct = p.tasks.length ? Math.round(done / p.tasks.length * 100) : 0;
+    return `<section class="proj ${p.id === selProject ? 'sel' : ''}" data-pid="${p.id}" aria-label="${esc(p.name)}">
+      <header class="proj-h">
+        ${editing === 'p:' + p.id ? `<input class="proj-name-in" data-rename="${p.id}" value="${esc(p.name)}" aria-label="Project name">` : `<h3 class="proj-name" data-pname="${p.id}" title="Double-click to rename">${esc(p.name)}</h3>`}
+        <span class="proj-meta">${done}/${p.tasks.length}</span>
+        <button class="icon-btn sm" data-pdel="${p.id}" title="Delete project" aria-label="Delete project ${esc(p.name)}">${I.trash}</button>
+        <div class="proj-bar"><i style="width:${pct}%"></i></div>
+      </header>
+      ${STATUSES.map(([s, label]) => {
+        const tasks = p.tasks.filter(t => t.status === s);
+        return `<div class="lane lane-${s}" data-drop="${p.id}|${s}">
+          <div class="lane-h"><span class="lane-ic">${s === 'todo' ? I.circ : s === 'doing' ? I.half : I.checkc}</span>${label}<span class="lane-c">${tasks.length}</span><button class="icon-btn sm lane-add" data-add="${p.id}|${s}" title="Add task" aria-label="Add task to ${label}">${I.plus}</button></div>
+          <div class="lane-list">
+          ${tasks.map(t => {
+            const hit = q && t.text.toLowerCase().includes(q);
+            return editing === 't:' + t.id
+              ? `<div class="card editing"><input class="card-in" data-edit="${t.id}" value="${esc(t.text)}" aria-label="Task text"></div>`
+              : `<div class="card ${hit ? 'hit' : ''} st-${s}" draggable="true" data-tid="${t.id}" tabindex="0">
+                  <button class="chk ${s === 'done' ? 'on' : ''}" data-toggle="${t.id}" aria-label="${s === 'done' ? 'Mark as to do' : 'Mark as done'}">${s === 'done' ? I.check : ''}</button>
+                  <span class="card-t" data-tedit="${t.id}">${esc(t.text)}</span>
+                  <span class="card-act">
+                    ${s !== 'todo' ? `<button class="icon-btn xs" data-move="${t.id}|-1" title="Move left" aria-label="Move left">${I.left}</button>` : ''}
+                    ${s !== 'done' ? `<button class="icon-btn xs" data-move="${t.id}|1" title="Move right" aria-label="Move right">${I.right}</button>` : ''}
+                    <button class="icon-btn xs" data-tdel="${t.id}" title="Delete" aria-label="Delete task">${I.x}</button>
+                  </span></div>`;
+          }).join('')}
+          ${editing === 'n:' + p.id + '|' + s ? `<div class="card editing"><input class="card-in" data-new="${p.id}|${s}" placeholder="New task — Enter to add, Esc to close" aria-label="New task"></div>` : ''}
+          ${!tasks.length && editing !== 'n:' + p.id + '|' + s ? `<button class="lane-empty" data-add="${p.id}|${s}">No tasks · Add</button>` : ''}
+          </div></div>`;
+      }).join('')}
+      ${(() => {
+        const ns = S.notes.filter(n => n.projectId === p.id).sort((a, b) => b.updated - a.updated);
+        const free = S.notes.filter(n => n.projectId !== p.id);
+        return `<div class="lane lane-notes">
+          <div class="lane-h"><span class="lane-ic">${I.doc}</span>Notes<span class="lane-c">${ns.length}</span><button class="icon-btn sm lane-add" data-pnote-new="${p.id}" title="New note in ${esc(p.name)}" aria-label="New note in ${esc(p.name)}">${I.plus}</button></div>
+          <textarea class="pn-memo" data-memo="${p.id}" rows="2" placeholder="Jot anything…" aria-label="Scratch notes for ${esc(p.name)}" spellcheck="false">${esc(p.memo || '')}</textarea>
+          <div class="pn-list">
+          ${ns.map(n => `<div class="pn-row"><a class="pn-item" href="#note-${n.id}" data-open-note="${n.id}" title="Open in Notes"><span class="pn-ic">${I.doc}</span><span class="pn-t">${esc(n.title || 'Untitled')}</span><span class="pn-d">${fmtDate(n.updated)}</span></a><button class="icon-btn xs pn-x" data-pnote-unlink="${n.id}" title="Remove from project" aria-label="Remove ${esc(n.title)} from project">${I.x}</button></div>`).join('')}
+          ${free.length ? `<select class="pn-link" data-pnote-link="${p.id}" aria-label="Link an existing note"><option value="">Link existing note…</option>${free.map(n => `<option value="${n.id}">${esc(n.title || 'Untitled')}</option>`).join('')}</select>` : ''}
+          </div></div>`;
+      })()}
+    </section>`;
+  }).join('') + `<button class="add-proj" id="addProj">${I.plus}<span>Add Project</span></button>`;
+  $$('.pn-memo', b).forEach(autosize);
+  if (memo) { const m = b.querySelector(`[data-memo="${memo.id}"]`); if (m) { m.focus({ preventScroll: true }); m.setSelectionRange(memo.s, memo.e); } }
+  else { const inp = b.querySelector('input'); if (inp) { inp.focus(); if (inp.dataset.rename || inp.dataset.edit) inp.select(); } }
+  renderTitle();
+}
+function autosize(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+function findTask(tid) { for (const p of S.projects) { const i = p.tasks.findIndex(t => t.id === tid); if (i >= 0) return [p, i, p.tasks[i]]; } return []; }
+function boardChanged() { saveProjects(); renderBoard(); renderSidebar(); }
+function scrollToProject(id) { const el = $(`[data-pid="${id}"]`); if (el) el.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+function addProject() { const p = { id: newId('p'), name: 'Untitled project', memo: '', tasks: [] }; S.projects.push(p); editing = 'p:' + p.id; selProject = p.id; saveProjects(); setTab('projects'); scrollToProject(p.id); }
+function openLinkedNote(id) { setTab('notes'); openNote(id, true); }
+const touch = matchMedia('(hover:none) and (pointer:coarse)');
+function boardClick(e) {
+  const g = a => e.target.closest('[' + a + ']');
+  let el;
+  if ((el = g('data-toggle'))) { const [, , t] = findTask(el.dataset.toggle); t.status = t.status === 'done' ? 'todo' : 'done'; boardChanged(); return; }
+  if ((el = g('data-move'))) { const [tid, d] = el.dataset.move.split('|'); const [, , t] = findTask(tid); const ord = STATUSES.map(x => x[0]); t.status = ord[Math.min(2, Math.max(0, ord.indexOf(t.status) + +d))]; boardChanged(); const c = $(`[data-tid="${tid}"]`); if (c) c.focus(); return; }
+  if ((el = g('data-tdel'))) { const [p, i, t] = findTask(el.dataset.tdel); p.tasks.splice(i, 1); boardChanged(); toast(`Deleted task “${t.text}”`, () => { if (!S.projects.includes(p)) return; p.tasks.splice(i, 0, t); boardChanged(); }); return; }
+  if ((el = g('data-pdel'))) {
+    const i = S.projects.findIndex(p => p.id === el.dataset.pdel); const [p] = S.projects.splice(i, 1);
+    const linked = S.notes.filter(n => n.projectId === p.id); linked.forEach(n => { n.projectId = null; markNote(n); });
+    boardChanged(); renderProjSel();
+    toast(`Deleted “${p.name}”`, () => { S.projects.splice(i, 0, p); linked.forEach(n => { if (noteById(n.id)) { n.projectId = p.id; markNote(n); } }); boardChanged(); renderProjSel(); });
+    return;
+  }
+  if ((el = g('data-open-note'))) { e.preventDefault(); openLinkedNote(el.dataset.openNote); return; }
+  if ((el = g('data-pnote-new'))) { newNote(el.dataset.pnoteNew); return; }
+  if ((el = g('data-pnote-unlink'))) { const n = noteById(el.dataset.pnoteUnlink); const was = n.projectId; n.projectId = null; markNote(n); renderBoard(); renderSidebar(); renderProjSel(); toast(`Removed “${n.title}” from project`, () => { if (!S.projects.some(p => p.id === was)) return; n.projectId = was; markNote(n); renderBoard(); renderSidebar(); renderProjSel(); }); return; }
+  if ((el = g('data-add'))) { editing = 'n:' + el.dataset.add; renderBoard(); return; }
+  if (e.target.closest('#addProj')) { addProject(); return; }
+  // no double-click on a phone: a tap on a task or project name edits it
+  if (touch.matches && ((el = g('data-tedit')) || (el = g('data-pname')))) { editing = (el.dataset.tedit ? 't:' + el.dataset.tedit : 'p:' + el.dataset.pname); renderBoard(); return; }
+  if ((el = g('data-pid')) && !e.target.closest('input,button,textarea,select,a')) { selProject = el.dataset.pid; $$('.proj').forEach(x => x.classList.toggle('sel', x.dataset.pid === selProject)); renderSidebar(); }
+}
+function boardDbl(e) {
+  let el;
+  if ((el = e.target.closest('[data-pname]'))) { editing = 'p:' + el.dataset.pname; renderBoard(); }
+  else if ((el = e.target.closest('[data-tedit]'))) { editing = 't:' + el.dataset.tedit; renderBoard(); }
+}
+function commitInput(inp, keepOpen) {
+  const v = inp.value.trim();
+  if (inp.dataset.rename) { const p = S.projects.find(x => x.id === inp.dataset.rename); if (p && v) p.name = v; editing = null; }
+  else if (inp.dataset.edit) { const [, , t] = findTask(inp.dataset.edit); if (t && v) t.text = v; editing = null; }
+  else if (inp.dataset.new) { const [pid, s] = inp.dataset.new.split('|'); const p = S.projects.find(x => x.id === pid); if (p && v) p.tasks.push({ id: newId('t'), text: v, status: s }); if (!v || !keepOpen) editing = null; }
+  boardChanged(); renderProjSel();
+}
+function boardKey(e) {
+  const t = e.target;
+  if (t.classList.contains('card') && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); const b = t.querySelector('[data-tdel]'); if (b) b.click(); return; }
+  if (t.classList.contains('card') && e.key === 'Enter') { editing = 't:' + t.dataset.tid; renderBoard(); return; }
+  if (t.tagName !== 'INPUT') return;
+  if (e.key === 'Escape') { e.stopPropagation(); editing = null; renderBoard(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); commitInput(t, true); }
+}
+function boardBlur(e) {
+  const inp = e.target; if (inp.tagName !== 'INPUT' || !editing || !inp.isConnected) return;
+  setTimeout(() => {
+    if (!inp.isConnected) return; // re-rendered meanwhile (Enter / Esc already handled it)
+    const a = document.activeElement;
+    if (a && a.tagName === 'INPUT' && $('#board').contains(a)) return;
+    commitInput(inp, false);
+  }, 0);
+}
+function initDnD() {
+  const b = $('#board');
+  const clear = () => $$('.drop-on,.drop-before,.drop-end').forEach(x => x.classList.remove('drop-on', 'drop-before', 'drop-end'));
+  b.addEventListener('dragstart', e => { const c = e.target.closest('[data-tid]'); if (!c) return; dragId = c.dataset.tid; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); c.classList.add('dragging'); });
+  b.addEventListener('dragend', () => { dragId = null; clear(); $$('.dragging').forEach(x => x.classList.remove('dragging')); });
+  b.addEventListener('dragover', e => {
+    const lane = e.target.closest('[data-drop]'); if (!lane || !dragId) return; e.preventDefault();
+    clear(); lane.classList.add('drop-on');
+    const c = e.target.closest('[data-tid]');
+    if (c && c.dataset.tid !== dragId) c.classList.add('drop-before'); else if (!c) $('.lane-list', lane).classList.add('drop-end');
+  });
+  b.addEventListener('drop', e => {
+    const lane = e.target.closest('[data-drop]'); if (!lane || !dragId) return; e.preventDefault();
+    const [pid, s] = lane.dataset.drop.split('|'); const [p0, i0, t] = findTask(dragId); if (!t) return;
+    p0.tasks.splice(i0, 1); t.status = s;
+    const p = S.projects.find(x => x.id === pid); const c = e.target.closest('[data-tid]');
+    let at = p.tasks.length; if (c) { const j = p.tasks.findIndex(x => x.id === c.dataset.tid); if (j >= 0) at = j; }
+    p.tasks.splice(at, 0, t); dragId = null; boardChanged();
+  });
+}
+
+/* ---------- Command palette (Ctrl+K) ---------- */
+const pal = { items: [], i: 0 };
+function commands() {
+  return [
+    { label: 'New Note', hint: ALT + 'N', run: () => newNote() },
+    { label: 'New Project', run: addProject },
+    { label: 'Go to Notes', hint: ALT + '1', run: () => setTab('notes') },
+    { label: 'Go to Projects', hint: ALT + '2', run: () => setTab('projects') },
+    { label: 'Find & Replace in Note', hint: MOD + 'F', run: openFind },
+    { label: 'Toggle Line Wrap', hint: ALT + 'Z', run: toggleWrap },
+    { label: 'Toggle Comment', hint: MOD + '/', run: () => { setTab('notes'); editor.execCommand('togglecomment'); editor.focus(); } },
+    { label: 'Toggle Problems Panel', run: () => togglePanel(!S.prefs.problems) },
+    { label: 'Save Now', hint: MOD + 'S', run: saveNow },
+    { label: 'Appearance: Auto', run: () => setTheme('auto') },
+    { label: 'Appearance: Light', run: () => setTheme('light') },
+    { label: 'Appearance: Dark', run: () => setTheme('dark') },
+    { label: 'Delete Current Note', run: () => deleteNote(S.current) },
+    { label: 'Lock (Sign Out)', run: lock },
+    { label: 'Set Language: Auto', run: () => { setTab('notes'); setLang('auto'); } },
+    ...(modelist ? modelist.modes : []).map(m => ({ label: 'Set Language: ' + m.caption, run: () => { setTab('notes'); setLang(m.name); } }))
+  ];
+}
+function openPalette() { $('#settingsPop').hidden = true; $('#palette').hidden = false; $('#palIn').value = ''; pal.i = 0; drawPalette(); $('#palIn').focus(); }
+function closePalette() { $('#palette').hidden = true; if (S.tab === 'notes' && editor) editor.focus(); }
+function drawPalette() {
+  const q = $('#palIn').value.toLowerCase().trim();
+  const notes = S.notes.slice().sort((a, b) => b.updated - a.updated).map(n => ({ label: n.title || 'Untitled', sub: modeName(modeOf(n)), icon: I.doc, run: () => openLinkedNote(n.id) }));
+  const projs = S.projects.map(p => ({ label: p.name, sub: 'Project', icon: I.folder, run: () => { selProject = p.id; setTab('projects'); scrollToProject(p.id); } }));
+  const cmds = commands().map(c => Object.assign(c, { icon: I.cmd, sub: c.hint || '' }));
+  const all = [...notes, ...projs, ...cmds];
+  pal.items = (q ? all.filter(x => x.label.toLowerCase().includes(q)) : [...notes.slice(0, 5), ...cmds.slice(0, 7)]).slice(0, 12);
+  pal.i = Math.min(pal.i, Math.max(0, pal.items.length - 1));
+  $('#palList').innerHTML = pal.items.map((x, i) => `<button class="pal-row ${i === pal.i ? 'on' : ''}" data-pi="${i}" tabindex="-1"><span class="pal-ic">${x.icon}</span><span class="pal-l">${esc(x.label)}</span><span class="pal-s">${esc(x.sub || '')}</span></button>`).join('') || '<div class="pal-empty">No results</div>';
+  const on = $('.pal-row.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+}
+function runPal(i) { const it = pal.items[i]; $('#palette').hidden = true; if (it) it.run(); else if (S.tab === 'notes') editor.focus(); }
+
+/* ---------- Mobile sidebar ---------- */
+function closeMobileSidebar() { document.body.classList.remove('sb-open'); }
+
+/* ---------- Wire up ---------- */
+function wire() {
+  $$('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', I[el.dataset.icon] || ''));
+  $('#mdPreview').addEventListener('click', previewClick);
+  $('#mdSeg').addEventListener('click', e => { const b = e.target.closest('[data-mdview]'); if (!b) return; setMdView(b.dataset.mdview); if (b.dataset.mdview !== 'preview' && !phone.matches) editor.focus(); });
+  phone.addEventListener('change', () => { if (editor) { renderPreview(); editor.resize(); } });
+  $('#langSel').addEventListener('change', e => setLang(e.target.value));
+  $('#projSel').addEventListener('change', e => { const n = curNote(); n.projectId = e.target.value || null; markNote(n); renderProjSel(); renderSidebar(); });
+  $('#optTab').addEventListener('change', e => setPref('tabSize', +e.target.value));
+  $('#optFont').addEventListener('change', e => setPref('fontSize', +e.target.value));
+  $('#optWrap').addEventListener('change', e => setPref('wrap', e.target.checked));
+  $('#optLint').addEventListener('change', e => setPref('lint', e.target.checked));
+  document.addEventListener('click', e => {
+    const c = e.target.closest('button, [data-note], [data-proj]');
+    if (!e.target.closest('#settingsPop, #btnSettings')) $('#settingsPop').hidden = true;
+    if (!c) return;
+    if (c.dataset.tab) return setTab(c.dataset.tab);
+    if (c.dataset.note) { setTab('notes'); return openNote(c.dataset.note); }
+    if (c.dataset.proj) { selProject = c.dataset.proj; renderBoard(); renderSidebar(); scrollToProject(selProject); closeMobileSidebar(); return; }
+    if (c.dataset.row != null) return gotoProblem(+c.dataset.row, +c.dataset.col);
+    if (c.dataset.pi != null) return runPal(+c.dataset.pi);
+    if (c.dataset.themeOpt) return setTheme(c.dataset.themeOpt);
+    if (c.dataset.indent) return setPref('softTabs', c.dataset.indent === 'spaces');
+    switch (c.id) {
+      case 'btnTheme': return cycleTheme();
+      case 'btnSidebar': if (innerWidth <= 820) document.body.classList.toggle('sb-open'); else { S.prefs.sidebar = !S.prefs.sidebar; applyEditorPrefs(); savePrefs(); if (editor) editor.resize(); } return;
+      case 'sbScrim': return closeMobileSidebar();
+      case 'btnNew': return S.tab === 'projects' ? addProject() : newNote();
+      case 'sbNew': closeMobileSidebar(); return S.tab === 'notes' ? newNote() : addProject();
+      case 'btnProjLink': { const n = curNote(); if (n && n.projectId) { selProject = n.projectId; setTab('projects'); scrollToProject(selProject); } return; }
+      case 'btnDelete': return deleteNote(S.current);
+      case 'btnWrap': return toggleWrap();
+      case 'btnFind': return openFind();
+      case 'btnComment': editor.execCommand('togglecomment'); editor.focus(); return;
+      case 'btnPalette': return openPalette();
+      case 'btnLock': case 'popLock': return lock();
+      case 'btnSettings': { const p = $('#settingsPop'); p.hidden = !p.hidden; renderSettings(); const r = c.getBoundingClientRect(); p.style.top = (r.bottom + 6) + 'px'; p.style.right = Math.max(8, innerWidth - r.right) + 'px'; return; }
+      case 'stProb': return togglePanel(!S.prefs.problems);
+      case 'prClose': return togglePanel(false);
+      case 'stIndent': return setPref('softTabs', !S.prefs.softTabs);
+      case 'stLang': { const s = $('#langSel'); s.focus(); try { s.showPicker(); } catch (x) {} return; }
+    }
+  });
+  $('#sbSearch').addEventListener('input', e => { sbFilter = e.target.value; renderSidebar(); if (S.tab === 'projects') renderBoard(); });
+  $('#sbList').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } });
+  const b = $('#board');
+  b.addEventListener('change', e => { const s = e.target.closest('[data-pnote-link]'); if (!s || !s.value) return; const n = noteById(s.value); n.projectId = s.dataset.pnoteLink; markNote(n); renderBoard(); renderSidebar(); renderProjSel(); });
+  b.addEventListener('input', e => { const m = e.target.closest('[data-memo]'); if (!m) return; const p = S.projects.find(x => x.id === m.dataset.memo); if (p) { p.memo = m.value; autosize(m); saveProjects(); } });
+  b.addEventListener('click', boardClick); b.addEventListener('dblclick', boardDbl); b.addEventListener('keydown', boardKey); b.addEventListener('focusout', boardBlur);
+  initDnD();
+  // palette
+  $('#palIn').addEventListener('input', () => { pal.i = 0; drawPalette(); });
+  $('#palIn').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); pal.i = Math.min(pal.items.length - 1, pal.i + 1); drawPalette(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); pal.i = Math.max(0, pal.i - 1); drawPalette(); }
+    else if (e.key === 'Enter') { e.preventDefault(); runPal(pal.i); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); }
+  });
+  $('#palette').addEventListener('mousedown', e => { if (e.target.id === 'palette') closePalette(); });
+  // global shortcuts (Windows: Ctrl / Alt). Ace handles its own when it has focus.
+  document.addEventListener('keydown', e => {
+    const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (ctrl && !e.altKey && !e.shiftKey && k === 'k') { e.preventDefault(); $('#palette').hidden ? openPalette() : closePalette(); return; }
+    if (ctrl && !e.altKey && k === 's') { e.preventDefault(); saveNow(); return; }
+    if (ctrl && !e.altKey && !e.shiftKey && k === 'f' && S.tab === 'notes') { e.preventDefault(); openFind(); return; }
+    if (e.altKey && !ctrl && !e.shiftKey) {
+      if (e.code === 'Digit1') { e.preventDefault(); setTab('notes'); return; }
+      if (e.code === 'Digit2') { e.preventDefault(); setTab('projects'); return; }
+      if (e.code === 'KeyN') { e.preventDefault(); newNote(); return; }
+      if (e.code === 'KeyZ') { e.preventDefault(); toggleWrap(); return; }
+    }
+    if (e.key === 'Escape') { if (!$('#palette').hidden) closePalette(); $('#settingsPop').hidden = true; closeMobileSidebar(); }
+  });
+  addEventListener('hashchange', openFromHash);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && hasPending()) flush(); });
+  addEventListener('pagehide', () => { if (hasPending()) flush(); });
+}
+function openFromHash() {
+  const m = location.hash.match(/^#note-([\w-]+)$/); if (!m || !noteById(m[1])) return;
+  history.replaceState(null, '', location.pathname);
+  openLinkedNote(m[1]);
+}
+
+/* ---------- Boot ---------- */
+async function boot() {
+  wire();
+  applyTheme();
+  setSync(hasPending() ? 'saving' : 'saved');
+  $('#status').innerHTML = '<span class="st-item">Loading…</span>';
+  let st = null;
+  for (let wait = 1000; !st; wait = Math.min(wait * 2, 30000)) {
+    try { st = await api('GET', '/api/state'); }
+    catch (e) {
+      if (e.status === 401) return toLogin();
+      $('#status').innerHTML = '<span class="st-item st-saved st-off">Offline — retrying</span>';
+      await new Promise(r => setTimeout(r, wait));
+    }
+  }
+  S.notes = st.notes || []; S.projects = st.projects || [];
+  S.prefs = Object.assign({}, DEFAULT_PREFS, st.prefs || {});
+  S.notes.forEach(n => { bases[n.id] = baseOf(n); });
+  // re-apply anything the server hasn't confirmed yet (offline edits, closed tab, expired session)
+  for (const id in P.notes) {
+    if (P.notes[id]._base) bases[id] = P.notes[id]._base; // merge against what this edit started from
+    const snap = Object.assign({}, P.notes[id]); delete snap._new; delete snap._base;
+    const i = S.notes.findIndex(n => n.id === id);
+    if (i >= 0) S.notes[i] = snap; else S.notes.push(snap);
+  }
+  S.notes = S.notes.filter(n => !P.del.includes(n.id));
+  if (P.projects) S.projects = clone(P.projects);
+  if (P.prefs) S.prefs = Object.assign({}, DEFAULT_PREFS, P.prefs);
+  if (!S.notes.length) { const n = blankNote(); S.notes.push(n); markNote(n, true); }
+  const ui = local.get('ui', {});
+  S.tab = ui.tab === 'projects' ? 'projects' : 'notes';
+  S.current = noteById(ui.current) ? ui.current : S.notes.slice().sort((a, b) => b.updated - a.updated)[0].id;
+
+  setupAce();
+  applyTheme(); applyEditorPrefs();
+  openNote(S.current);
+  setTab(S.tab);
+  openFromHash();
+  if (S.tab === 'notes') editor.focus();
+  if (hasPending()) flush();
+  connectEvents();
+}
+document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', boot) : boot();
+})();

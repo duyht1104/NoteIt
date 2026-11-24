@@ -1,0 +1,27 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+    image: klout-notes:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - notes-data:/data
+    # Not public: reachable only through the tunnel. Loopback port for local debugging only.
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  notes-data:

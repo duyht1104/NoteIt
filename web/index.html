@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" data-static="/static/{{V}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<title>Klout Notes</title>
+<link rel="icon" href="/static/{{V}}/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/{{V}}/app.css">
+<script src="/static/{{V}}/theme.js"></script>
+<script src="/static/{{V}}/vendor/ace/ace.js" defer></script>
+<script src="/static/{{V}}/vendor/ace/ext-language_tools.js" defer></script>
+<script src="/static/{{V}}/vendor/ace/ext-modelist.js" defer></script>
+<script src="/static/{{V}}/vendor/ace/ext-searchbox.js" defer></script>
+<script src="/static/{{V}}/app.js" defer></script>
+</head>
+<body>
+<div id="app" class="app">
+  <aside class="sidebar" id="sidebar" aria-label="Sidebar">
+    <div class="sb-top">
+      <div class="sb-brand"><span class="brand-ic" data-icon="doc"></span>Klout Notes</div>
+      <label class="search-field"><span data-icon="search"></span><input id="sbSearch" type="search" placeholder="Search" aria-label="Search"></label>
+    </div>
+    <div class="sb-list" id="sbList"></div>
+    <div class="sb-foot">
+      <button id="sbNew" class="btn-plain" data-icon="plus"><span>New</span></button>
+    </div>
+  </aside>
+  <button class="sb-scrim" id="sbScrim" aria-label="Close sidebar"></button>
+  <main class="main">
+    <header class="toolbar">
+      <button class="icon-btn" id="btnSidebar" data-icon="sidebar" title="Toggle sidebar" aria-label="Toggle sidebar"></button>
+      <div class="tb-title" id="tbTitle"></div>
+      <div class="seg" id="tabSeg" role="tablist">
+        <button data-tab="notes" role="tab" title="Notes (Alt+1)">Notes</button>
+        <button data-tab="projects" role="tab" title="Projects (Alt+2)">Projects</button>
+      </div>
+      <div class="tb-actions">
+        <button class="icon-btn" id="btnNew" data-icon="compose" title="New" aria-label="New"></button>
+        <button class="icon-btn" id="btnPalette" data-icon="search" title="Search &amp; commands (Ctrl+K)" aria-label="Search and commands"></button>
+        <button class="icon-btn" id="btnTheme" title="Appearance" aria-label="Appearance"></button>
+        <button class="icon-btn" id="btnSettings" data-icon="gear" title="Settings" aria-label="Settings"></button>
+        <button class="icon-btn" id="btnLock" data-icon="lock" title="Lock (sign out)" aria-label="Lock"></button>
+      </div>
+    </header>
+
+    <section class="view view-notes" id="viewNotes">
+      <div class="ed-bar">
+        <select id="langSel" class="popup" aria-label="Language"></select>
+        <select id="projSel" class="popup" aria-label="Project"></select>
+        <button class="icon-btn sm" id="btnProjLink" data-icon="right" title="Open project board" aria-label="Open project board" hidden></button>
+        <span class="ed-bar-sep"></span>
+        <button class="icon-btn sm" id="btnFind" data-icon="find" title="Find &amp; Replace (Ctrl+F)" aria-label="Find and replace"></button>
+        <button class="icon-btn sm" id="btnWrap" data-icon="wrap" title="Wrap lines (Alt+Z)" aria-label="Wrap lines"></button>
+        <button class="icon-btn sm" id="btnComment" title="Toggle comment (Ctrl+/)" aria-label="Toggle comment">//</button>
+        <div class="seg seg-sm" id="mdSeg" role="group" aria-label="Markdown view" hidden><button data-mdview="edit" title="Editor only">Edit</button><button data-mdview="split" title="Editor + live preview">Split</button><button data-mdview="preview" title="Preview only">Preview</button></div>
+        <span class="flex"></span>
+        <button class="icon-btn sm" id="btnDelete" data-icon="trash" title="Delete note" aria-label="Delete note"></button>
+      </div>
+      <div class="ed-body">
+        <div class="editor" id="editor">
+          <div id="ace"></div>
+          <div class="problems" id="problems" hidden></div>
+        </div>
+        <article class="md-preview" id="mdPreview" aria-label="Markdown preview"></article>
+      </div>
+      <footer class="statusbar" id="status"></footer>
+    </section>
+
+    <section class="view view-projects" id="viewProjects" hidden>
+      <div class="board" id="board"></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="settingsPop" class="popover" hidden>
+  <div class="pop-h">Appearance</div>
+  <div class="seg"><button data-theme-opt="auto">Auto</button><button data-theme-opt="light">Light</button><button data-theme-opt="dark">Dark</button></div>
+  <div class="pop-h">Editor</div>
+  <div class="seg" id="optIndent"><button data-indent="tabs">Tabs</button><button data-indent="spaces">Spaces</button></div>
+  <label class="kbd-row"><span>Tab width</span><select id="optTab" aria-label="Tab width"><option>2</option><option>4</option><option>8</option></select></label>
+  <label class="kbd-row"><span>Font size</span><select id="optFont" aria-label="Font size"><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>18</option></select></label>
+  <label class="kbd-row"><span>Wrap lines</span><input type="checkbox" id="optWrap"></label>
+  <label class="kbd-row"><span>Show problems</span><input type="checkbox" id="optLint"></label>
+  <div class="pop-keys">
+  <div class="pop-h">Keyboard</div>
+  <div class="kbd-row"><span>Search &amp; commands</span><kbd>Ctrl+K</kbd></div>
+  <div class="kbd-row"><span>Notes / Projects</span><kbd>Alt+1 / Alt+2</kbd></div>
+  <div class="kbd-row"><span>New note</span><kbd>Alt+N</kbd></div>
+  <div class="kbd-row"><span>Find &amp; replace</span><kbd>Ctrl+F</kbd></div>
+  <div class="kbd-row"><span>Autocomplete</span><kbd>Ctrl+Space</kbd></div>
+  <div class="kbd-row"><span>Toggle comment</span><kbd>Ctrl+/</kbd></div>
+  <div class="kbd-row"><span>Wrap lines</span><kbd>Alt+Z</kbd></div>
+  <div class="kbd-row"><span>Save now</span><kbd>Ctrl+S</kbd></div>
+  </div>
+  <div class="pop-h">Session</div>
+  <button class="btn-plain" id="popLock" data-icon="lock"><span>Lock (sign out)</span></button>
+  <div class="pop-ver">Klout Notes {{VERSION}}</div>
+</div>
+<div id="palette" class="palette-wrap" hidden>
+  <div class="palette" role="dialog" aria-label="Search">
+    <div class="pal-top"><span data-icon="search"></span><input id="palIn" placeholder="Search notes, projects, commands" aria-label="Search"></div>
+    <div id="palList" class="pal-list"></div>
+  </div>
+</div>
+</body>
+</html>
