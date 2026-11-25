@@ -9,17 +9,31 @@
 <link rel="stylesheet" href="/static/{{V}}/app.css">
 <script src="/static/{{V}}/theme.js"></script>
 </head>
-<body>
+<body class="{{MODE}}">
 <main class="login">
-  <form class="lg-card" method="post" action="/login">
+  <form class="lg-card lg-signin" method="post" action="/login">
     <div class="lg-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 2.5h6l3.5 3.5v11.5h-9.5z"/><path d="M11.5 2.5V6H15M8 10h5M8 13h5"/></svg></div>
     <h1>Klout Notes</h1>
     <p>note.klout.id.vn</p>
-    <input name="username" placeholder="Username" autocomplete="username" aria-label="Username" required autofocus autocapitalize="off" spellcheck="false">
+    <input name="username" placeholder="Username" autocomplete="username" aria-label="Username" required {{AF_SIGNIN}} autocapitalize="off" spellcheck="false">
     <input name="password" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password" required>
     <input name="code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" aria-label="Authenticator code" required spellcheck="false">
     <div class="lg-err" role="alert">{{ERR}}</div>
     <button class="btn-primary" type="submit">Sign In</button>
+    <a class="lg-link" href="/login?change=1">Change password</a>
+  </form>
+  <form class="lg-card lg-change" method="post" action="/login/password">
+    <div class="lg-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg></div>
+    <h1>Change password</h1>
+    <p>Confirm it's you, then pick a new one. Other devices get signed out.</p>
+    <input name="username" placeholder="Username" autocomplete="username" aria-label="Username" required {{AF_CHANGE}} autocapitalize="off" spellcheck="false">
+    <input name="password" type="password" placeholder="Current password" autocomplete="current-password" aria-label="Current password" required>
+    <input name="code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" aria-label="Authenticator code" required spellcheck="false">
+    <input name="new" type="password" placeholder="New password (12+ characters)" autocomplete="new-password" aria-label="New password" minlength="12" maxlength="256" required>
+    <input name="confirm" type="password" placeholder="Repeat new password" autocomplete="new-password" aria-label="Repeat new password" minlength="12" maxlength="256" required>
+    <div class="lg-err" role="alert">{{ERR_CHANGE}}</div>
+    <button class="btn-primary" type="submit">Change Password</button>
+    <a class="lg-link" href="/login">Back to sign in</a>
   </form>
 </main>
 </body>

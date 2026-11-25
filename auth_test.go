@@ -16,15 +16,15 @@ var testSecret = []byte("0123456789abcdef0123456789abcdef")
 
 func TestSessionCookie(t *testing.T) {
 	now := time.Now()
-	ok := func(v string, at time.Time) bool { _, ok := verifySession(testSecret, v, at); return ok }
+	ok := func(v string, at time.Time) bool { _, _, ok := verifySession(testSecret, v, at); return ok }
 	v := signSession(testSecret, "2", now.Add(time.Hour))
-	if uid, good := verifySession(testSecret, v, now); !good || uid != "2" {
+	if uid, _, good := verifySession(testSecret, v, now); !good || uid != "2" {
 		t.Fatalf("valid cookie rejected: %q %v", uid, good)
 	}
 	if ok(v, now.Add(2*time.Hour)) {
 		t.Fatal("expired cookie accepted")
 	}
-	if _, good := verifySession([]byte("another-secret-another-secret-xx"), v, now); good {
+	if _, _, good := verifySession([]byte("another-secret-another-secret-xx"), v, now); good {
 		t.Fatal("cookie verified with wrong secret")
 	}
 	i := strings.LastIndexByte(v, '.')

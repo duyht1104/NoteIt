@@ -45,7 +45,8 @@ const I = {
   checkc: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" fill="currentColor" stroke="none"/><path d="M7 10.2l2.1 2.1L13.2 8" stroke="var(--lane)" stroke-width="1.7"/></svg>',
   find: '<svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3l4.2 4.2M6.5 8.5h4"/></svg>',
   person: '<svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3"/><path d="M4 16.5c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/></svg>',
-  upload: '<svg viewBox="0 0 20 20"><path d="M10 13V3.5M6 7.5l4-4 4 4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>'
+  upload: '<svg viewBox="0 0 20 20"><path d="M10 13V3.5M6 7.5l4-4 4 4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>',
+  key: '<svg viewBox="0 0 20 20"><circle cx="7" cy="12.5" r="3.5"/><path d="M9.5 10L16 3.5M13.5 6l2 2M11.5 8l1.5 1.5"/></svg>'
 };
 
 /* ---------- Languages: Ace modes + comment/string syntax for the custom linter ---------- */
@@ -834,6 +835,28 @@ function syncPreviewScroll() {
   const r = editor.renderer, max = Math.max(1, editor.session.getScreenLength() * r.lineHeight - r.$size.scrollerHeight);
   pv.scrollTop = Math.min(1, editor.session.getScrollTop() / max) * (pv.scrollHeight - pv.clientHeight);
 }
+/* ---------- Change password (settings) ---------- */
+function openPassword() {
+  $('#settingsPop').hidden = true; closeMobileSidebar();
+  $('#pwForm').reset(); $('#pwErr').textContent = ''; $('#pwSave').disabled = false;
+  $('#pwWrap').hidden = false; $('#pwCur').focus();
+}
+function closePassword() { $('#pwWrap').hidden = true; if (S.tab === 'notes' && editor) editor.focus(); }
+async function submitPassword(e) {
+  e.preventDefault();
+  const cur = $('#pwCur').value, nw = $('#pwNew').value, conf = $('#pwConf').value, err = $('#pwErr');
+  if (nw !== conf) { err.textContent = "The new passwords don't match."; $('#pwConf').focus(); return; }
+  $('#pwSave').disabled = true; err.textContent = '';
+  try {
+    const r = await fetch('/api/password', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Client-Id': CID }, body: JSON.stringify({ current: cur, new: nw, confirm: conf }) });
+    if (r.status === 401) return toLogin();
+    if (!r.ok) { let m = 'Something went wrong. Try again.'; try { m = (await r.json()).error || m; } catch (x) {} err.textContent = m; if (r.status === 403) $('#pwCur').select(); return; }
+    $('#pwForm').reset(); closePassword();
+    toast('Password changed · other devices were signed out');
+  } catch (x) { err.textContent = "Couldn't reach the server. Try again."; }
+  finally { $('#pwSave').disabled = false; }
+}
+
 /* ---------- Upload text files as notes (button, Ctrl+K, or drop anywhere) ---------- */
 const MAX_UPLOAD = 4 << 20; // the API takes 5 MB per request, JSON escaping included
 // Text only: valid UTF-8 (or UTF-16 with a BOM) and no NUL bytes. Line endings become LF.
@@ -1067,6 +1090,7 @@ function commands() {
     { label: 'New Note', hint: ALT + 'N', run: () => newNote() },
     { label: 'New Project', run: addProject },
     { label: 'Upload Text Files…', run: pickFiles },
+    { label: 'Change Password…', run: openPassword },
     { label: 'Go to Notes', hint: ALT + '1', run: () => setTab('notes') },
     { label: 'Go to Projects', hint: ALT + '2', run: () => setTab('projects') },
     { label: 'Find & Replace in Note', hint: MOD + 'F', run: openFind },
@@ -1107,6 +1131,9 @@ function wire() {
   $('#mdPreview').addEventListener('click', previewClick);
   initSplit();
   initUpload();
+  $('#pwForm').addEventListener('submit', submitPassword);
+  $('#pwWrap').addEventListener('mousedown', e => { if (e.target.id === 'pwWrap') closePassword(); });
+  $('#pwWrap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePassword(); } });
   $('#mdSeg').addEventListener('click', e => { const b = e.target.closest('[data-mdview]'); if (!b) return; setMdView(b.dataset.mdview); if (b.dataset.mdview !== 'preview' && !phone.matches) editor.focus(); });
   phone.addEventListener('change', () => { if (editor) { renderPreview(); editor.resize(); } });
   $('#langSel').addEventListener('change', e => setLang(e.target.value));
@@ -1133,6 +1160,8 @@ function wire() {
       case 'btnNew': return S.tab === 'projects' ? addProject() : newNote();
       case 'sbNew': closeMobileSidebar(); return S.tab === 'notes' ? newNote() : addProject();
       case 'sbUpload': return pickFiles();
+      case 'popPassword': return openPassword();
+      case 'pwCancel': return closePassword();
       case 'btnProjLink': { const n = curNote(); if (n && n.projectId) { selProject = n.projectId; setTab('projects'); scrollToProject(selProject); } return; }
       case 'btnDelete': return deleteNote(S.current);
       case 'btnWrap': return toggleWrap();

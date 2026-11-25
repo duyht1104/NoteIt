@@ -99,8 +99,20 @@
   <div class="kbd-row"><span>Save now</span><kbd>Ctrl+S</kbd></div>
   </div>
   <div class="pop-h">Session</div>
+  <button class="btn-plain" id="popPassword" data-icon="key"><span>Change password…</span></button>
   <button class="btn-plain" id="popLock" data-icon="lock"><span>Lock (sign out)</span></button>
   <div class="pop-ver">Klout Notes {{VERSION}}</div>
+</div>
+<div id="pwWrap" class="palette-wrap" hidden>
+  <form class="palette pw-dialog" id="pwForm" role="dialog" aria-modal="true" aria-labelledby="pwTitle">
+    <h2 id="pwTitle">Change password</h2>
+    <p>Other devices will be signed out. This one stays signed in.</p>
+    <input id="pwCur" type="password" placeholder="Current password" autocomplete="current-password" aria-label="Current password" required>
+    <input id="pwNew" type="password" placeholder="New password (12+ characters)" autocomplete="new-password" aria-label="New password" minlength="12" maxlength="256" required>
+    <input id="pwConf" type="password" placeholder="Repeat new password" autocomplete="new-password" aria-label="Repeat new password" minlength="12" maxlength="256" required>
+    <div class="lg-err" id="pwErr" role="alert"></div>
+    <div class="pw-actions"><button type="button" class="btn-plain" id="pwCancel">Cancel</button><button type="submit" class="btn-primary" id="pwSave">Change Password</button></div>
+  </form>
 </div>
 <div id="palette" class="palette-wrap" hidden>
   <div class="palette" role="dialog" aria-label="Search">

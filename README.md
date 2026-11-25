@@ -170,6 +170,7 @@ The HTTP API is small:
 | `DELETE /api/notes/{id}` | Delete a note |
 | `PUT /api/projects` | Replace the board |
 | `PUT /api/prefs` | Replace settings |
+| `PUT /api/password` | Change the signed-in account's password |
 | `GET /api/events` | Live change stream (Server-Sent Events) |
 
 CI runs `gofmt`, `go vet`, the tests with `-race`, and a Docker build that fails if the image grows past 25 MB.
@@ -207,6 +208,7 @@ sudo cloudflared service install <CF_TUNNEL_TOKEN>   # then point the hostname a
 ## Security notes
 
 - **Login:** username, password and TOTP are compared in constant time. Each code works once. Five failed attempts in 10 minutes lock that IP out for 10 minutes.
+- **Changing passwords:** use **Change password** on the login page (needs the current password and a code) or in Settings. The new password is stored as a salted PBKDF2-SHA256 hash in `auth.json` in that account's data folder; it takes precedence over the `.env` password and signs out every other device. **Forgot it?** Delete that account's `auth.json` (`/data/auth.json` for account 1, `/data/users/N/auth.json` for the others) and the `.env` password works again.
 - **Sessions:** a 30-day HMAC-signed cookie with `HttpOnly`, `Secure` and `SameSite=Lax`. There's no server-side session store; rotate `APP_SECRET` to sign out every device.
 - **Headers:** a strict Content Security Policy (no inline scripts, no third-party origins), `nosniff`, `frame-ancestors 'none'`, and `Referrer-Policy: same-origin`.
 - **Rate-limit IP:** taken from Cloudflare's `CF-Connecting-IP` header. Keep port 8080 off the public internet, or anyone could fake that header.

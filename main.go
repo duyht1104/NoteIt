@@ -52,10 +52,13 @@ type User struct {
 	ID             string
 	Name, Password string
 	TOTPKey        []byte
+	dir            string // data directory (db.json, auth.json, backups/)
 	store          *Store
 	events         *Broker
 	totpMu         sync.Mutex
 	totpLast       uint64 // last accepted TOTP step
+	mu             sync.Mutex
+	auth           authState // password set in the app, if any
 }
 
 type App struct {
@@ -199,7 +202,11 @@ func newApp(cfg Config) (*App, error) {
 		if err != nil {
 			return nil, fmt.Errorf("open store %s: %w", dir, err)
 		}
-		a.users = append(a.users, &User{ID: id, Name: uc.Name, Password: uc.Password, TOTPKey: uc.TOTPKey, store: s, events: newBroker()})
+		u := &User{ID: id, Name: uc.Name, Password: uc.Password, TOTPKey: uc.TOTPKey, dir: dir, store: s, events: newBroker()}
+		if err := u.loadAuth(); err != nil {
+			return nil, err
+		}
+		a.users = append(a.users, u)
 	}
 	if len(a.users) == 0 {
 		return nil, errors.New("no accounts configured")
@@ -240,7 +247,9 @@ func (a *App) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /login", a.loginPage)
 	mux.HandleFunc("POST /login", a.login)
+	mux.HandleFunc("POST /login/password", a.loginChangePassword)
 	mux.HandleFunc("POST /logout", a.logout)
+	mux.HandleFunc("PUT /api/password", a.apiChangePassword)
 	mux.HandleFunc("GET /{$}", a.index)
 	mux.Handle("GET /static/{v}/", a.static())
 	mux.HandleFunc("GET /api/state", a.apiState)

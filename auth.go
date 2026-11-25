@@ -33,23 +33,23 @@ func signSession(secret []byte, uid string, exp time.Time) string {
 	return v + "." + base64.RawURLEncoding.EncodeToString(mac(secret, v))
 }
 
-// verifySession returns the user id of a valid, unexpired session.
-func verifySession(secret []byte, value string, now time.Time) (string, bool) {
+// verifySession returns the user id and expiry (unix) of a valid, unexpired session.
+func verifySession(secret []byte, value string, now time.Time) (string, int64, bool) {
 	i := strings.LastIndexByte(value, '.')
 	if i < 0 {
-		return "", false
+		return "", 0, false
 	}
 	v, sig := value[:i], value[i+1:]
 	got, err := base64.RawURLEncoding.DecodeString(sig)
 	if err != nil || !hmac.Equal(got, mac(secret, v)) {
-		return "", false
+		return "", 0, false
 	}
 	uid, expS, ok := strings.Cut(v, ".")
 	exp, err := strconv.ParseInt(expS, 10, 64)
 	if !ok || uid == "" || err != nil || now.Unix() >= exp {
-		return "", false
+		return "", 0, false
 	}
-	return uid, true
+	return uid, exp, true
 }
 
 func mac(secret []byte, v string) []byte {
@@ -138,12 +138,13 @@ func (a *App) authed(r *http.Request) *User {
 	if err != nil {
 		return nil
 	}
-	uid, ok := verifySession(a.cfg.Secret, c.Value, time.Now())
+	uid, exp, ok := verifySession(a.cfg.Secret, c.Value, time.Now())
 	if !ok {
 		return nil
 	}
 	for _, u := range a.users {
-		if u.ID == uid {
+		// a password change signs out every session issued before it
+		if u.ID == uid && exp-int64(sessionTTL/time.Second) >= u.changedAt() {
 			return u
 		}
 	}
@@ -166,7 +167,7 @@ func (a *App) setCookie(w http.ResponseWriter, value string, maxAge int) {
 func isPublic(r *http.Request) bool {
 	p := r.URL.Path
 	switch p {
-	case "/login", "/logout", "/healthz":
+	case "/login", "/login/password", "/logout", "/healthz":
 		return true
 	}
 	if strings.HasPrefix(p, "/static/") {
@@ -201,15 +202,43 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	a.renderLogin(w, http.StatusOK, "")
+	mode := "signin"
+	if r.URL.Query().Has("change") {
+		mode = "change"
+	}
+	a.renderLogin(w, http.StatusOK, mode, "")
 }
 
-// renderLogin never echoes anything the user typed back into the page.
-func (a *App) renderLogin(w http.ResponseWriter, status int, msg string) {
+// renderLogin shows the sign-in or change-password form. It never echoes anything the user typed.
+func (a *App) renderLogin(w http.ResponseWriter, status int, mode, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	strings.NewReplacer("{{V}}", a.hash, "{{ERR}}", html.EscapeString(msg)).WriteString(w, a.loginHTML)
+	errSignin, errChange, afSignin, afChange := msg, "", "autofocus", ""
+	if mode == "change" {
+		errSignin, errChange, afSignin, afChange = "", msg, "", "autofocus"
+	}
+	strings.NewReplacer("{{V}}", a.hash, "{{MODE}}", mode, "{{ERR}}", html.EscapeString(errSignin), "{{ERR_CHANGE}}", html.EscapeString(errChange),
+		"{{AF_SIGNIN}}", afSignin, "{{AF_CHANGE}}", afChange).WriteString(w, a.loginHTML)
+}
+
+// verifyCredentials checks username + password + one-time code. Every account is compared so
+// timing doesn't reveal which usernames exist; a used code can't be used again.
+func (a *App) verifyCredentials(name, pass, code string) (*User, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	var u *User
+	for _, c := range a.users {
+		if equalSecret(name, strings.ToLower(c.Name)) {
+			u = c
+		}
+	}
+	if u == nil {
+		checkHash(pass, dummyHash)
+		return nil, false
+	}
+	okPass := u.checkPassword(pass)
+	step, okCode := checkTOTP(u.TOTPKey, code, time.Now())
+	return u, okPass && okCode && u.useTOTP(step)
 }
 
 // totpCode is RFC 6238 TOTP (HMAC-SHA1, 6 digits) for one 30-second step.
@@ -260,31 +289,19 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if !a.limiter.Allowed(ip) {
 		logf("login locked ip=%s", ip)
-		a.renderLogin(w, http.StatusTooManyRequests, "Too many attempts. Try again in 10 minutes.")
+		a.renderLogin(w, http.StatusTooManyRequests, "signin", "Too many attempts. Try again in 10 minutes.")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	name := strings.ToLower(strings.TrimSpace(r.PostFormValue("username")))
-	var u *User
-	for _, c := range a.users { // compare against every account so timing doesn't reveal which exist
-		if equalSecret(name, strings.ToLower(c.Name)) {
-			u = c
-		}
-	}
-	ok := false
-	if u != nil {
-		okPass := equalSecret(r.PostFormValue("password"), u.Password)
-		step, okCode := checkTOTP(u.TOTPKey, r.PostFormValue("code"), time.Now())
-		ok = okPass && okCode && u.useTOTP(step)
-	}
+	u, ok := a.verifyCredentials(r.PostFormValue("username"), r.PostFormValue("password"), r.PostFormValue("code"))
 	if !ok {
 		a.limiter.Fail(ip)
 		logf("login failed ip=%s", ip)
-		a.renderLogin(w, http.StatusUnauthorized, "Incorrect username, password or code.")
+		a.renderLogin(w, http.StatusUnauthorized, "signin", "Incorrect username, password or code.")
 		return
 	}
 	a.limiter.Reset(ip)
-	a.setCookie(w, signSession(a.cfg.Secret, u.ID, time.Now().Add(sessionTTL)), int(sessionTTL/time.Second))
+	a.signIn(w, u)
 	logf("login ok user=%s ip=%s", u.ID, ip)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

@@ -389,6 +389,17 @@ select.pn-link option{color:var(--fg);background:var(--menu)}
 .lg-card input:focus{box-shadow:0 0 0 1px var(--accent);border-color:var(--accent)}
 .lg-err{color:var(--red-t);font-size:12px;min-height:16px}
 .lg-err:empty{visibility:hidden}
+.lg-link{align-self:center;padding:4px 6px;border-radius:4px;font-size:12px;color:var(--fg2);text-decoration:underline;text-decoration-color:var(--fg3);text-underline-offset:3px}
+.lg-link:hover{color:var(--fg);text-decoration-color:var(--fg)}
+body.signin .lg-change,body.change .lg-signin{display:none}
+/* change-password dialog (settings) */
+.pw-dialog{width:min(380px,calc(100vw - 24px));padding:20px;display:flex;flex-direction:column;gap:10px}
+.pw-dialog h2{margin:0;font-size:15px;font-weight:600}
+.pw-dialog p{margin:-4px 0 4px;color:var(--fg2);font-size:12px}
+.pw-dialog input{height:30px;border-radius:4px;border:1px solid var(--ctl-border);background:var(--ctl);padding:0 10px;outline:0;font-size:13px}
+.pw-dialog input:focus{box-shadow:0 0 0 1px var(--accent);border-color:var(--accent)}
+.pw-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+.pw-actions .btn-plain{height:28px}
 
 /* ===== Responsive ===== */
 @media (max-width:820px){
@@ -434,6 +445,9 @@ select.pn-link option{color:var(--fg);background:var(--menu)}
   .seg button{height:32px}
   .seg-sm button{height:30px}
   input:not([type=checkbox]),select,.pn-memo,.ace_search_field{font-size:16px!important}
+  .pw-dialog input{height:44px}
+  .pw-actions .btn-plain,.pw-actions .btn-primary{height:40px}
+  .lg-link{padding:10px 12px}
   input[type=checkbox]{width:22px;height:22px}
   .search-field{height:40px}
   .btn-plain{height:40px}
