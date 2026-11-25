@@ -20,6 +20,8 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,20 +35,33 @@ var version = "dev"
 var embedded embed.FS
 
 type Config struct {
-	Username, Password string
-	Secret             []byte
-	TOTPKey            []byte
-	DataDir, Addr      string
-	CookieSecure       bool
+	Users         []UserConfig
+	Secret        []byte
+	DataDir, Addr string
+	CookieSecure  bool
+}
+
+// UserConfig is one login. Account 1 keeps its data in DATA_DIR, account N in DATA_DIR/users/N.
+type UserConfig struct {
+	Name, Password string
+	TOTPKey        []byte
+}
+
+// User is an account with its own data and its own live-update stream.
+type User struct {
+	ID             string
+	Name, Password string
+	TOTPKey        []byte
+	store          *Store
+	events         *Broker
+	totpMu         sync.Mutex
+	totpLast       uint64 // last accepted TOTP step
 }
 
 type App struct {
 	cfg       Config
-	store     *Store
+	users     []*User
 	limiter   *limiter
-	events    *Broker
-	totpMu    sync.Mutex
-	totpLast  uint64 // last accepted TOTP step
 	hash      string // content hash of web/, used in /static/{hash}/ URLs
 	web       fs.FS
 	indexHTML string
@@ -67,12 +82,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "klout-notes: "+err.Error())
 		os.Exit(2)
 	}
-	store, err := OpenStore(cfg.DataDir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "klout-notes: open store: "+err.Error())
-		os.Exit(1)
-	}
-	app, err := newApp(cfg, store)
+	app, err := newApp(cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "klout-notes: "+err.Error())
 		os.Exit(1)
@@ -86,11 +96,15 @@ func main() {
 		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	srv.RegisterOnShutdown(app.events.Close) // end live streams so Shutdown doesn't wait on them
+	srv.RegisterOnShutdown(func() { // end live streams so Shutdown doesn't wait on them
+		for _, u := range app.users {
+			u.events.Close()
+		}
+	})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
-		logf("klout-notes %s listening on %s, data in %s", version, cfg.Addr, cfg.DataDir)
+		logf("klout-notes %s listening on %s, data in %s, %d account(s)", version, cfg.Addr, cfg.DataDir, len(app.users))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logf("server: %v", err)
 			os.Exit(1)
@@ -104,7 +118,9 @@ func main() {
 	if err := srv.Shutdown(sctx); err != nil {
 		logf("shutdown: %v", err)
 	}
-	store.mu.Lock() // block until any write that slipped past Shutdown has finished
+	for _, u := range app.users {
+		u.store.mu.Lock() // block until any write that slipped past Shutdown has finished
+	}
 	logf("stopped")
 }
 
@@ -117,49 +133,77 @@ func env(k, def string) string {
 	return def
 }
 
+// loadConfig reads account 1 from APP_USERNAME / APP_PASSWORD / APP_TOTP_SECRET and
+// extra accounts from the same names with a _2 … _9 suffix.
 func loadConfig() (Config, error) {
 	c := Config{
-		Username:     os.Getenv("APP_USERNAME"),
-		Password:     os.Getenv("APP_PASSWORD"),
 		Secret:       []byte(os.Getenv("APP_SECRET")),
 		DataDir:      env("DATA_DIR", "./data"),
 		Addr:         env("ADDR", ":8080"),
 		CookieSecure: env("COOKIE_SECURE", "true") != "false",
 	}
 	var missing []string
-	if c.Username == "" {
-		missing = append(missing, "APP_USERNAME")
-	}
-	if c.Password == "" {
-		missing = append(missing, "APP_PASSWORD")
-	}
 	if len(c.Secret) == 0 {
 		missing = append(missing, "APP_SECRET")
 	}
-	totp := os.Getenv("APP_TOTP_SECRET")
-	if totp == "" {
-		missing = append(missing, "APP_TOTP_SECRET")
+	seen := map[string]bool{}
+	for i := 1; i <= 9; i++ {
+		sfx := ""
+		if i > 1 {
+			sfx = "_" + strconv.Itoa(i)
+		}
+		name, pass, totp := strings.TrimSpace(os.Getenv("APP_USERNAME"+sfx)), os.Getenv("APP_PASSWORD"+sfx), os.Getenv("APP_TOTP_SECRET"+sfx)
+		if i > 1 && name == "" && pass == "" && totp == "" {
+			continue
+		}
+		for k, v := range map[string]string{"APP_USERNAME": name, "APP_PASSWORD": pass, "APP_TOTP_SECRET": totp} {
+			if v == "" {
+				missing = append(missing, k+sfx)
+			}
+		}
+		if name == "" || pass == "" || totp == "" {
+			continue
+		}
+		key, err := parseTOTPSecret(totp)
+		if err != nil || len(key) < 16 {
+			return c, fmt.Errorf("APP_TOTP_SECRET%s must be base32 of at least 16 random bytes (use: openssl rand 20 | base32)", sfx)
+		}
+		if seen[strings.ToLower(name)] {
+			return c, fmt.Errorf("APP_USERNAME%s is used by another account", sfx)
+		}
+		seen[strings.ToLower(name)] = true
+		c.Users = append(c.Users, UserConfig{Name: name, Password: pass, TOTPKey: key})
 	}
 	if len(missing) > 0 {
+		sort.Strings(missing)
 		return c, fmt.Errorf("missing required env: %s (see .env.example)", strings.Join(missing, ", "))
 	}
 	if len(c.Secret) < 32 {
 		return c, errors.New("APP_SECRET must be at least 32 characters (use: openssl rand -hex 32)")
 	}
-	key, err := parseTOTPSecret(totp)
-	if err != nil || len(key) < 16 {
-		return c, errors.New("APP_TOTP_SECRET must be base32 of at least 16 random bytes (use: openssl rand 20 | base32)")
-	}
-	c.TOTPKey = key
 	return c, nil
 }
 
-func newApp(cfg Config, store *Store) (*App, error) {
+func newApp(cfg Config) (*App, error) {
 	web, err := fs.Sub(embedded, "web")
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, store: store, limiter: newLimiter(), events: newBroker(), web: web}
+	a := &App{cfg: cfg, limiter: newLimiter(), web: web}
+	for i, uc := range cfg.Users {
+		id, dir := strconv.Itoa(i+1), cfg.DataDir
+		if i > 0 {
+			dir = filepath.Join(cfg.DataDir, "users", id)
+		}
+		s, err := OpenStore(dir)
+		if err != nil {
+			return nil, fmt.Errorf("open store %s: %w", dir, err)
+		}
+		a.users = append(a.users, &User{ID: id, Name: uc.Name, Password: uc.Password, TOTPKey: uc.TOTPKey, store: s, events: newBroker()})
+	}
+	if len(a.users) == 0 {
+		return nil, errors.New("no accounts configured")
+	}
 	h := sha256.New()
 	err = fs.WalkDir(web, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -212,7 +256,7 @@ func (a *App) Handler() http.Handler {
 func (a *App) index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	strings.NewReplacer("{{V}}", a.hash, "{{VERSION}}", html.EscapeString(version)).
+	strings.NewReplacer("{{V}}", a.hash, "{{UID}}", userOf(r).ID, "{{VERSION}}", html.EscapeString(version)).
 		WriteString(w, a.indexHTML)
 }
 

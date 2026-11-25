@@ -59,7 +59,6 @@ func TestEventsStream(t *testing.T) {
 	a := testApp(t)
 	srv := httptest.NewServer(a.Handler())
 	defer srv.Close()
-	defer a.events.Close()
 	login := postLogin(a.Handler(), testUser, "pw-very-private", nowCode())
 	cookie := login.Result().Cookies()[0]
 

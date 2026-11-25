@@ -74,8 +74,8 @@ func (a *App) apiEvents(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
-	ch := a.events.subscribe()
-	defer a.events.unsubscribe(ch)
+	ch := userOf(r).events.subscribe()
+	defer userOf(r).events.unsubscribe(ch)
 	io.WriteString(w, "retry: 2000\n\nevent: hello\ndata: {}\n\n")
 	if rc.Flush() != nil {
 		return
@@ -86,7 +86,7 @@ func (a *App) apiEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-a.events.done:
+		case <-userOf(r).events.done:
 			return
 		case <-ping.C:
 			io.WriteString(w, ": ping\n\n")
@@ -134,7 +134,7 @@ func saved(w http.ResponseWriter, err error, v any) {
 }
 
 func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
-	b, err := a.store.State()
+	b, err := userOf(r).store.State()
 	if err != nil {
 		saved(w, err, nil)
 		return
@@ -149,10 +149,10 @@ func (a *App) apiCreateNote(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &n) {
 		return
 	}
-	n, err := a.store.PutNote(n)
+	n, err := userOf(r).store.PutNote(n)
 	saved(w, err, n)
 	if err == nil {
-		a.events.Publish(r, "note", map[string]any{"note": n})
+		userOf(r).events.Publish(r, "note", map[string]any{"note": n})
 	}
 }
 
@@ -161,7 +161,7 @@ func (a *App) apiUpdateNote(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &p) {
 		return
 	}
-	n, ok, err := a.store.UpdateNote(r.PathValue("id"), p)
+	n, ok, err := userOf(r).store.UpdateNote(r.PathValue("id"), p)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "note not found"})
 		return
@@ -177,21 +177,21 @@ func (a *App) apiUpdateNote(w http.ResponseWriter, r *http.Request) {
 	if p.Patch != nil {
 		// small messages both ways: the sender already has the text, the others get the edit
 		saved(w, nil, map[string]any{"id": n.ID, "rev": n.Rev, "updated": n.Updated})
-		a.events.Publish(r, "patch", map[string]any{"id": n.ID, "rev": n.Rev, "updated": n.Updated,
+		userOf(r).events.Publish(r, "patch", map[string]any{"id": n.ID, "rev": n.Rev, "updated": n.Updated,
 			"title": n.Title, "lang": n.Lang, "projectId": n.ProjectID, "s": p.Patch.S, "end": p.Patch.End, "text": p.Patch.Text})
 		return
 	}
 	saved(w, nil, n)
-	a.events.Publish(r, "note", map[string]any{"note": n})
+	userOf(r).events.Publish(r, "note", map[string]any{"note": n})
 }
 
 func (a *App) apiDeleteNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := a.store.DeleteNote(id); err != nil {
+	if err := userOf(r).store.DeleteNote(id); err != nil {
 		saved(w, err, nil)
 		return
 	}
-	a.events.Publish(r, "noteDeleted", map[string]any{"id": id})
+	userOf(r).events.Publish(r, "noteDeleted", map[string]any{"id": id})
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -201,10 +201,10 @@ func (a *App) apiProjects(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &ps) {
 		return
 	}
-	ps, err := a.store.ReplaceProjects(ps)
+	ps, err := userOf(r).store.ReplaceProjects(ps)
 	saved(w, err, ps)
 	if err == nil {
-		a.events.Publish(r, "projects", map[string]any{"projects": ps})
+		userOf(r).events.Publish(r, "projects", map[string]any{"projects": ps})
 	}
 }
 
@@ -217,9 +217,9 @@ func (a *App) apiPrefs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "prefs must be an object"})
 		return
 	}
-	err := a.store.SetPrefs(p)
+	err := userOf(r).store.SetPrefs(p)
 	saved(w, err, map[string]bool{"ok": true})
 	if err == nil {
-		a.events.Publish(r, "prefs", map[string]any{"prefs": p})
+		userOf(r).events.Publish(r, "prefs", map[string]any{"prefs": p})
 	}
 }

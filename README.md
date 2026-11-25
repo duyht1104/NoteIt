@@ -15,11 +15,12 @@ A private notes app and project board in one Go binary. Write code or Markdown o
 
 <p align="center"><img src="docs/demo.svg" alt="A note typed and a task moved on the desktop both show up on the phone about 0.2 seconds later" width="900"></p>
 
-NoteIt is for one person: you. There's one login, one JSON file and one container, and no sign-up page or billing tab. The UI calls itself **Klout Notes**.
+NoteIt is for you and maybe a couple of people you trust. Every account is configured in `.env` and gets its own private notes; there's no sign-up page or billing tab. The UI calls itself **Klout Notes**.
 
 - **Notes that understand code.** Ace editor with about 200 languages picked from the file name (`main.go`, `Dockerfile`, `Ideas.md`), live autocomplete, Go snippets, and error markers for things that are actually broken.
 - **Markdown with a live preview.** Tables, task lists you can tick, highlighted code blocks and Mermaid diagrams. Raw HTML is shown as text, never run.
 - **A project board that isn't Jira.** One column per project with To Do, In Progress and Done, plus linked notes and a scratch memo. Drag cards around, and undo any delete.
+- **Bring your own files.** Upload text files, or drop them anywhere (onto a project column to link them there). Binary files are refused.
 - **Live sync.** Every open device gets each keystroke in about 200 ms. If two devices edit the same note at once, both edits are merged.
 - **Locked down.** Password plus a 6-digit authenticator code. Nothing is public except the login page, and no inbound port is opened.
 
@@ -119,6 +120,7 @@ Everything is set through environment variables, normally in `.env`. The app ref
 | `APP_USERNAME` | yes | | Login name, case-insensitive. Never shown in the UI. |
 | `APP_PASSWORD` | yes | | Login password. |
 | `APP_TOTP_SECRET` | yes | | Base32 authenticator secret, at least 16 bytes. Changing it means re-adding it to your authenticator app. |
+| `APP_USERNAME_2` … `_9`, `APP_PASSWORD_2` …, `APP_TOTP_SECRET_2` … | | | Extra accounts. Each has its own notes, board and settings in `DATA_DIR/users/N` and can't see anyone else's. |
 | `APP_SECRET` | yes | | Signs the session cookie, at least 32 characters. Changing it signs out every device. |
 | `DATA_DIR` | | `./data` (`/data` in Docker) | Where `db.json` and `backups/` live. |
 | `ADDR` | | `:8080` | Listen address. |
@@ -163,7 +165,7 @@ The HTTP API is small:
 | Method and path | Purpose |
 |---|---|
 | `GET /api/state` | All notes, projects and settings |
-| `POST /api/notes` | Create a note |
+| `POST /api/notes` | Create a note (uploads use this too) |
 | `PUT /api/notes/{id}` | Update a note with a `patch` and `baseRev`. A stale base gets `409` and the current note. |
 | `DELETE /api/notes/{id}` | Delete a note |
 | `PUT /api/projects` | Replace the board |

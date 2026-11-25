@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-static="/static/{{V}}">
+<html lang="en" data-static="/static/{{V}}" data-uid="{{UID}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -24,6 +24,8 @@
     <div class="sb-list" id="sbList"></div>
     <div class="sb-foot">
       <button id="sbNew" class="btn-plain" data-icon="plus"><span>New</span></button>
+      <button id="sbUpload" class="btn-plain" data-icon="upload" title="Upload text files as notes (or drop them anywhere)"><span>Upload</span></button>
+      <input type="file" id="fileIn" multiple hidden aria-label="Upload text files">
     </div>
   </aside>
   <button class="sb-scrim" id="sbScrim" aria-label="Close sidebar"></button>
@@ -62,6 +64,7 @@
           <div id="ace"></div>
           <div class="problems" id="problems" hidden></div>
         </div>
+        <div class="split-handle" id="splitHandle" role="separator" aria-orientation="vertical" aria-label="Resize preview" aria-valuemin="20" aria-valuemax="80" tabindex="0" title="Drag to resize · double-click to reset"></div>
         <article class="md-preview" id="mdPreview" aria-label="Markdown preview"></article>
       </div>
       <footer class="statusbar" id="status"></footer>
@@ -74,6 +77,7 @@
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>
+<div id="dropZone" class="drop-zone" hidden><div class="drop-card"><span data-icon="upload"></span><b>Drop text files</b><span id="dropHint">They become notes. Code, Markdown, logs, configs… up to 4 MB each.</span></div></div>
 <div id="settingsPop" class="popover" hidden>
   <div class="pop-h">Appearance</div>
   <div class="seg"><button data-theme-opt="auto">Auto</button><button data-theme-opt="light">Light</button><button data-theme-opt="dark">Dark</button></div>

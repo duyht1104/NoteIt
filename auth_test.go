@@ -16,22 +16,26 @@ var testSecret = []byte("0123456789abcdef0123456789abcdef")
 
 func TestSessionCookie(t *testing.T) {
 	now := time.Now()
-	v := signSession(testSecret, now.Add(time.Hour))
-	if !verifySession(testSecret, v, now) {
-		t.Fatal("valid cookie rejected")
+	ok := func(v string, at time.Time) bool { _, ok := verifySession(testSecret, v, at); return ok }
+	v := signSession(testSecret, "2", now.Add(time.Hour))
+	if uid, good := verifySession(testSecret, v, now); !good || uid != "2" {
+		t.Fatalf("valid cookie rejected: %q %v", uid, good)
 	}
-	if verifySession(testSecret, v, now.Add(2*time.Hour)) {
+	if ok(v, now.Add(2*time.Hour)) {
 		t.Fatal("expired cookie accepted")
 	}
-	if verifySession([]byte("another-secret-another-secret-xx"), v, now) {
+	if _, good := verifySession([]byte("another-secret-another-secret-xx"), v, now); good {
 		t.Fatal("cookie verified with wrong secret")
 	}
-	exp, sig, _ := strings.Cut(v, ".")
-	if verifySession(testSecret, exp+"9."+sig, now) {
+	i := strings.LastIndexByte(v, '.')
+	if ok("1"+v[1:], now) {
+		t.Fatal("switching the user id must break the signature")
+	}
+	if ok(v[:i]+"9"+v[i:], now) {
 		t.Fatal("tampered expiry accepted")
 	}
-	for _, bad := range []string{"", ".", "abc", "123.!!!", exp + "."} {
-		if verifySession(testSecret, bad, now) {
+	for _, bad := range []string{"", ".", "abc", "123.!!!", v[:i] + ".", "." + v[2:]} {
+		if ok(bad, now) {
 			t.Fatalf("garbage %q accepted", bad)
 		}
 	}
@@ -104,15 +108,112 @@ const testUser = "Someone@Example.com"
 
 func testApp(t *testing.T) *App {
 	t.Helper()
-	s, err := OpenStore(t.TempDir())
+	a, err := newApp(Config{
+		Users: []UserConfig{
+			{Name: testUser, Password: "pw-very-private", TOTPKey: testTOTP},
+			{Name: "second@example.org", Password: "pw-second-user", TOTPKey: testTOTP2},
+		},
+		Secret: testSecret, DataDir: t.TempDir(), CookieSecure: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := newApp(Config{Username: testUser, Password: "pw-very-private", Secret: testSecret, TOTPKey: testTOTP, CookieSecure: true}, s)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() {
+		for _, u := range a.users {
+			u.events.Close()
+		}
+	})
 	return a
+}
+
+var testTOTP2 = []byte("abcdefghijklmnopqrst")
+
+func TestLoadConfigAccounts(t *testing.T) {
+	t.Setenv("APP_SECRET", string(testSecret))
+	t.Setenv("APP_USERNAME", "a@x.com")
+	t.Setenv("APP_PASSWORD", "pa")
+	t.Setenv("APP_TOTP_SECRET", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+	c, err := loadConfig()
+	if err != nil || len(c.Users) != 1 {
+		t.Fatalf("one account: %v %d", err, len(c.Users))
+	}
+	t.Setenv("APP_USERNAME_2", "b@x.com")
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "APP_PASSWORD_2") {
+		t.Fatalf("half-configured account 2 should name what's missing: %v", err)
+	}
+	t.Setenv("APP_PASSWORD_2", "pb")
+	t.Setenv("APP_TOTP_SECRET_2", "MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U")
+	if c, err = loadConfig(); err != nil || len(c.Users) != 2 || c.Users[1].Name != "b@x.com" {
+		t.Fatalf("two accounts: %v %+v", err, c.Users)
+	}
+	t.Setenv("APP_USERNAME_2", "A@X.com")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("duplicate username accepted")
+	}
+}
+
+// Two accounts must never see each other's notes, and live updates must not cross over.
+func TestAccountsAreIsolated(t *testing.T) {
+	a := testApp(t)
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+	c1 := postLogin(a.Handler(), testUser, "pw-very-private", nowCode()).Result().Cookies()[0]
+	w2 := postLogin(a.Handler(), "second@example.org", "pw-second-user", totpCode(testTOTP2, uint64(time.Now().Unix()/30)))
+	if w2.Code != http.StatusSeeOther {
+		t.Fatalf("second account login: %d", w2.Code)
+	}
+	c2 := w2.Result().Cookies()[0]
+	if w := postLogin(a.Handler(), "second@example.org", "pw-very-private", nowCode()); w.Code != 401 {
+		t.Fatal("account 1's password + code must not open account 2")
+	}
+
+	// account 2 listens; account 1 creates a note
+	req, _ := http.NewRequest("GET", srv.URL+"/api/events", nil)
+	req.AddCookie(c2)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	got := make(chan string, 10)
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := res.Body.Read(buf)
+			if n > 0 {
+				got <- string(buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	<-got // hello
+	cr, _ := http.NewRequest("POST", srv.URL+"/api/notes", strings.NewReader(`{"title":"private-1.md","content":"secret of account 1"}`))
+	cr.AddCookie(c1)
+	if r, err := http.DefaultClient.Do(cr); err != nil || r.StatusCode != 200 {
+		t.Fatalf("create: %v", err)
+	}
+	select {
+	case s := <-got:
+		if strings.Contains(s, "private-1") {
+			t.Fatal("account 2 received account 1's live update")
+		}
+	case <-time.After(300 * time.Millisecond):
+	}
+	state := func(c *http.Cookie) string {
+		r := httptest.NewRequest("GET", "/api/state", nil)
+		r.AddCookie(c)
+		w := httptest.NewRecorder()
+		a.Handler().ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	if s := state(c2); strings.Contains(s, "private-1") {
+		t.Fatal("account 2 can read account 1's notes")
+	}
+	if s := state(c1); !strings.Contains(s, "private-1") {
+		t.Fatal("account 1 lost its note")
+	}
 }
 
 func nowCode() string { return totpCode(testTOTP, uint64(time.Now().Unix()/30)) }

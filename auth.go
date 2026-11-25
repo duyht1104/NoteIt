@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -26,23 +27,29 @@ const (
 	lockDuration = 10 * time.Minute
 )
 
-// signSession returns "<expiry unix>.<base64url HMAC-SHA256(expiry)>".
-func signSession(secret []byte, exp time.Time) string {
-	v := strconv.FormatInt(exp.Unix(), 10)
+// signSession returns "<user id>.<expiry unix>.<base64url HMAC-SHA256(user id.expiry)>".
+func signSession(secret []byte, uid string, exp time.Time) string {
+	v := uid + "." + strconv.FormatInt(exp.Unix(), 10)
 	return v + "." + base64.RawURLEncoding.EncodeToString(mac(secret, v))
 }
 
-func verifySession(secret []byte, value string, now time.Time) bool {
-	v, sig, ok := strings.Cut(value, ".")
-	if !ok {
-		return false
+// verifySession returns the user id of a valid, unexpired session.
+func verifySession(secret []byte, value string, now time.Time) (string, bool) {
+	i := strings.LastIndexByte(value, '.')
+	if i < 0 {
+		return "", false
 	}
+	v, sig := value[:i], value[i+1:]
 	got, err := base64.RawURLEncoding.DecodeString(sig)
 	if err != nil || !hmac.Equal(got, mac(secret, v)) {
-		return false
+		return "", false
 	}
-	exp, err := strconv.ParseInt(v, 10, 64)
-	return err == nil && now.Unix() < exp
+	uid, expS, ok := strings.Cut(v, ".")
+	exp, err := strconv.ParseInt(expS, 10, 64)
+	if !ok || uid == "" || err != nil || now.Unix() >= exp {
+		return "", false
+	}
+	return uid, true
 }
 
 func mac(secret []byte, v string) []byte {
@@ -125,10 +132,28 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func (a *App) authed(r *http.Request) bool {
+// authed returns the signed-in user, or nil.
+func (a *App) authed(r *http.Request) *User {
 	c, err := r.Cookie(cookieName)
-	return err == nil && verifySession(a.cfg.Secret, c.Value, time.Now())
+	if err != nil {
+		return nil
+	}
+	uid, ok := verifySession(a.cfg.Secret, c.Value, time.Now())
+	if !ok {
+		return nil
+	}
+	for _, u := range a.users {
+		if u.ID == uid {
+			return u
+		}
+	}
+	return nil
 }
+
+type ctxKey struct{}
+
+// userOf is the signed-in user of an authenticated request.
+func userOf(r *http.Request) *User { u, _ := r.Context().Value(ctxKey{}).(*User); return u }
 
 func (a *App) setCookie(w http.ResponseWriter, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
@@ -155,7 +180,11 @@ func isPublic(r *http.Request) bool {
 
 func (a *App) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isPublic(r) || a.authed(r) {
+		if u := a.authed(r); u != nil {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+			return
+		}
+		if isPublic(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -168,7 +197,7 @@ func (a *App) requireAuth(next http.Handler) http.Handler {
 }
 
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
-	if a.authed(r) {
+	if a.authed(r) != nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -211,13 +240,13 @@ func checkTOTP(key []byte, code string, now time.Time) (uint64, bool) {
 }
 
 // useTOTP rejects a code whose step was already used, so a seen code can't be replayed.
-func (a *App) useTOTP(step uint64) bool {
-	a.totpMu.Lock()
-	defer a.totpMu.Unlock()
-	if step <= a.totpLast {
+func (u *User) useTOTP(step uint64) bool {
+	u.totpMu.Lock()
+	defer u.totpMu.Unlock()
+	if step <= u.totpLast {
 		return false
 	}
-	a.totpLast = step
+	u.totpLast = step
 	return true
 }
 
@@ -235,19 +264,28 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	user, pass := r.PostFormValue("username"), r.PostFormValue("password")
-	okUser := equalSecret(strings.ToLower(strings.TrimSpace(user)), strings.ToLower(a.cfg.Username))
-	okPass := equalSecret(pass, a.cfg.Password)
-	step, okCode := checkTOTP(a.cfg.TOTPKey, r.PostFormValue("code"), time.Now())
-	if !okUser || !okPass || !okCode || !a.useTOTP(step) {
+	name := strings.ToLower(strings.TrimSpace(r.PostFormValue("username")))
+	var u *User
+	for _, c := range a.users { // compare against every account so timing doesn't reveal which exist
+		if equalSecret(name, strings.ToLower(c.Name)) {
+			u = c
+		}
+	}
+	ok := false
+	if u != nil {
+		okPass := equalSecret(r.PostFormValue("password"), u.Password)
+		step, okCode := checkTOTP(u.TOTPKey, r.PostFormValue("code"), time.Now())
+		ok = okPass && okCode && u.useTOTP(step)
+	}
+	if !ok {
 		a.limiter.Fail(ip)
 		logf("login failed ip=%s", ip)
 		a.renderLogin(w, http.StatusUnauthorized, "Incorrect username, password or code.")
 		return
 	}
 	a.limiter.Reset(ip)
-	a.setCookie(w, signSession(a.cfg.Secret, time.Now().Add(sessionTTL)), int(sessionTTL/time.Second))
-	logf("login ok ip=%s", ip)
+	a.setCookie(w, signSession(a.cfg.Secret, u.ID, time.Now().Add(sessionTTL)), int(sessionTTL/time.Second))
+	logf("login ok user=%s ip=%s", u.ID, ip)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
