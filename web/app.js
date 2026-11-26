@@ -46,6 +46,7 @@ const I = {
   find: '<svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3l4.2 4.2M6.5 8.5h4"/></svg>',
   person: '<svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3"/><path d="M4 16.5c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/></svg>',
   upload: '<svg viewBox="0 0 20 20"><path d="M10 13V3.5M6 7.5l4-4 4 4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>',
+  download: '<svg viewBox="0 0 20 20"><path d="M10 3.5V13M6 9l4 4 4-4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>',
   key: '<svg viewBox="0 0 20 20"><circle cx="7" cy="12.5" r="3.5"/><path d="M9.5 10L16 3.5M13.5 6l2 2M11.5 8l1.5 1.5"/></svg>'
 };
 
@@ -835,6 +836,26 @@ function syncPreviewScroll() {
   const r = editor.renderer, max = Math.max(1, editor.session.getScreenLength() * r.lineHeight - r.$size.scrollerHeight);
   pv.scrollTop = Math.min(1, editor.session.getScrollTop() / max) * (pv.scrollHeight - pv.clientHeight);
 }
+/* ---------- Download a note as a file (the title is the filename) ---------- */
+function safeFilename(title) {
+  let n = (title || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '');
+  if (!n) n = 'Untitled';
+  else if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n)) n = '_' + n; // reserved names on Windows
+  if (!n.includes('.') && !/^(dockerfile|makefile|gnumakefile)$/i.test(n)) n += '.txt';
+  return n.slice(0, 200);
+}
+function downloadNote(id) {
+  const n = noteById(id); if (!n) return;
+  // the open note's editor text is the freshest copy
+  const text = id === S.current && editor ? editor.getValue() : n.content;
+  // octet-stream: with text/plain the browser appends ".txt" to names like "Dockerfile"
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = safeFilename(n.title);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 /* ---------- Change password (settings) ---------- */
 function openPassword() {
   $('#settingsPop').hidden = true; closeMobileSidebar();
@@ -993,7 +1014,7 @@ function renderBoard() {
           <div class="lane-h"><span class="lane-ic">${I.doc}</span>Notes<span class="lane-c">${ns.length}</span><button class="icon-btn sm lane-add" data-pnote-new="${p.id}" title="New note in ${esc(p.name)}" aria-label="New note in ${esc(p.name)}">${I.plus}</button></div>
           <textarea class="pn-memo" data-memo="${p.id}" rows="2" placeholder="Jot anything…" aria-label="Scratch notes for ${esc(p.name)}" spellcheck="false">${esc(p.memo || '')}</textarea>
           <div class="pn-list">
-          ${ns.map(n => `<div class="pn-row"><a class="pn-item" href="#note-${n.id}" data-open-note="${n.id}" title="Open in Notes"><span class="pn-ic">${I.doc}</span><span class="pn-t">${esc(n.title || 'Untitled')}</span><span class="pn-d">${fmtDate(n.updated)}</span></a><button class="icon-btn xs pn-x" data-pnote-unlink="${n.id}" title="Remove from project" aria-label="Remove ${esc(n.title)} from project">${I.x}</button></div>`).join('')}
+          ${ns.map(n => `<div class="pn-row"><a class="pn-item" href="#note-${n.id}" data-open-note="${n.id}" title="Open in Notes"><span class="pn-ic">${I.doc}</span><span class="pn-t">${esc(n.title || 'Untitled')}</span><span class="pn-d">${fmtDate(n.updated)}</span></a><button class="icon-btn xs pn-x" data-pnote-dl="${n.id}" title="Download" aria-label="Download ${esc(n.title)}">${I.download}</button><button class="icon-btn xs pn-x" data-pnote-unlink="${n.id}" title="Remove from project" aria-label="Remove ${esc(n.title)} from project">${I.x}</button></div>`).join('')}
           ${free.length ? `<select class="pn-link" data-pnote-link="${p.id}" aria-label="Link an existing note"><option value="">Link existing note…</option>${free.map(n => `<option value="${n.id}">${esc(n.title || 'Untitled')}</option>`).join('')}</select>` : ''}
           </div></div>`;
       })()}
@@ -1026,6 +1047,7 @@ function boardClick(e) {
   }
   if ((el = g('data-open-note'))) { e.preventDefault(); openLinkedNote(el.dataset.openNote); return; }
   if ((el = g('data-pnote-new'))) { newNote(el.dataset.pnoteNew); return; }
+  if ((el = g('data-pnote-dl'))) { downloadNote(el.dataset.pnoteDl); return; }
   if ((el = g('data-pnote-unlink'))) { const n = noteById(el.dataset.pnoteUnlink); const was = n.projectId; n.projectId = null; markNote(n); renderBoard(); renderSidebar(); renderProjSel(); toast(`Removed “${n.title}” from project`, () => { if (!S.projects.some(p => p.id === was)) return; n.projectId = was; markNote(n); renderBoard(); renderSidebar(); renderProjSel(); }); return; }
   if ((el = g('data-add'))) { editing = 'n:' + el.dataset.add; renderBoard(); return; }
   if (e.target.closest('#addProj')) { addProject(); return; }
@@ -1101,6 +1123,7 @@ function commands() {
     { label: 'Appearance: Auto', run: () => setTheme('auto') },
     { label: 'Appearance: Light', run: () => setTheme('light') },
     { label: 'Appearance: Dark', run: () => setTheme('dark') },
+    { label: 'Download Current Note', run: () => downloadNote(S.current) },
     { label: 'Delete Current Note', run: () => deleteNote(S.current) },
     { label: 'Lock (Sign Out)', run: lock },
     { label: 'Set Language: Auto', run: () => { setTab('notes'); setLang('auto'); } },
@@ -1164,6 +1187,7 @@ function wire() {
       case 'pwCancel': return closePassword();
       case 'btnProjLink': { const n = curNote(); if (n && n.projectId) { selProject = n.projectId; setTab('projects'); scrollToProject(selProject); } return; }
       case 'btnDelete': return deleteNote(S.current);
+      case 'btnDownload': return downloadNote(S.current);
       case 'btnWrap': return toggleWrap();
       case 'btnFind': return openFind();
       case 'btnComment': editor.execCommand('togglecomment'); editor.focus(); return;

@@ -346,6 +346,7 @@ input.md-task{margin:0 8px 0 0;vertical-align:-2px;accent-color:var(--done)}
 .pn-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pn-d{font-size:11px;color:var(--fg3);font-variant-numeric:tabular-nums;white-space:nowrap}
 .pn-x{visibility:hidden;margin-right:4px}
+.pn-x+.pn-x{margin-left:-2px}
 .pn-row:hover .pn-x,.pn-row:focus-within .pn-x{visibility:visible}
 select.pn-link{appearance:none;-webkit-appearance:none;width:100%;height:28px;margin-top:2px;padding:0 6px;border:0;border-radius:4px;background:transparent;color:var(--fg3);font-size:12px;outline-offset:-2px}
 select.pn-link:hover{background:var(--hover);color:var(--fg2)}
@@ -418,7 +419,7 @@ body.signin .lg-change,body.change .lg-signin{display:none}
   .ed-bar>*{flex:none}
   .ed-bar-sep,.ed-bar>.flex{display:none}
   #mdSeg{order:1;margin:0 6px 0 0} #btnFind{order:2} #btnWrap{order:3} #btnComment{order:4}
-  #langSel{order:5;max-width:130px;margin-left:4px} #projSel{order:6;max-width:110px} #btnProjLink{order:7} #btnDelete{order:8}
+  #langSel{order:5;max-width:130px;margin-left:4px} #projSel{order:6;max-width:110px} #btnProjLink{order:7} #btnDownload{order:8} #btnDelete{order:9}
   #mdSeg [data-mdview=split]{display:none}
   .board{flex-direction:column;align-items:stretch;padding:12px;gap:24px}
   .proj{flex:none}
