@@ -59,7 +59,7 @@ func TestChangePasswordInApp(t *testing.T) {
 	h := a.Handler()
 	c1 := postLogin(h, testUser, "pw-very-private", nowCode()).Result().Cookies()[0]
 	// a second device, signed in a second earlier
-	old := &http.Cookie{Name: cookieName, Value: signSession(a.cfg.Secret, "1", time.Now().Add(sessionTTL-2*time.Second))}
+	old := &http.Cookie{Name: cookieName, Value: signSession(a.cfg.Secret, "1", time.Now().Add(-2*time.Second))}
 
 	if w := put(h, nil, "/api/password", `{}`); w.Code != 401 {
 		t.Fatalf("needs a session: %d", w.Code)

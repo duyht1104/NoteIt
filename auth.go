@@ -20,20 +20,25 @@ import (
 )
 
 const (
-	cookieName   = "kn_session"
-	sessionTTL   = 30 * 24 * time.Hour
-	maxFails     = 5
-	failWindow   = 10 * time.Minute
-	lockDuration = 10 * time.Minute
+	cookieName = "kn_session"
+	// 400 days is the longest cookie lifetime Chromium browsers (Chrome, Edge, Brave) accept.
+	// The cookie is renewed on every visit once it's a day old, so an account in use never expires.
+	sessionTTL    = 400 * 24 * time.Hour
+	renewAfter    = 24 * time.Hour
+	oldSessionTTL = 30 * 24 * time.Hour // lifetime of cookies issued before renewal existed
+	maxFails      = 5
+	failWindow    = 10 * time.Minute
+	lockDuration  = 10 * time.Minute
 )
 
-// signSession returns "<user id>.<expiry unix>.<base64url HMAC-SHA256(user id.expiry)>".
-func signSession(secret []byte, uid string, exp time.Time) string {
-	v := uid + "." + strconv.FormatInt(exp.Unix(), 10)
+// signSession returns "s2.<user id>.<issued unix>.<base64url HMAC-SHA256 of the rest>".
+func signSession(secret []byte, uid string, issued time.Time) string {
+	v := "s2." + uid + "." + strconv.FormatInt(issued.Unix(), 10)
 	return v + "." + base64.RawURLEncoding.EncodeToString(mac(secret, v))
 }
 
-// verifySession returns the user id and expiry (unix) of a valid, unexpired session.
+// verifySession returns the user id and issue time (unix) of a valid, unexpired session.
+// It also accepts the older "<user id>.<expiry>.<sig>" cookies, so nobody is signed out by the upgrade.
 func verifySession(secret []byte, value string, now time.Time) (string, int64, bool) {
 	i := strings.LastIndexByte(value, '.')
 	if i < 0 {
@@ -44,12 +49,25 @@ func verifySession(secret []byte, value string, now time.Time) (string, int64, b
 	if err != nil || !hmac.Equal(got, mac(secret, v)) {
 		return "", 0, false
 	}
-	uid, expS, ok := strings.Cut(v, ".")
-	exp, err := strconv.ParseInt(expS, 10, 64)
-	if !ok || uid == "" || err != nil || now.Unix() >= exp {
+	parts := strings.Split(v, ".")
+	var uid string
+	var issued, exp int64
+	switch {
+	case len(parts) == 3 && parts[0] == "s2":
+		uid = parts[1]
+		issued, err = strconv.ParseInt(parts[2], 10, 64)
+		exp = issued + int64(sessionTTL/time.Second)
+	case len(parts) == 2:
+		uid = parts[0]
+		exp, err = strconv.ParseInt(parts[1], 10, 64)
+		issued = exp - int64(oldSessionTTL/time.Second)
+	default:
 		return "", 0, false
 	}
-	return uid, exp, true
+	if uid == "" || err != nil || now.Unix() >= exp || issued > now.Unix()+300 {
+		return "", 0, false
+	}
+	return uid, issued, true
 }
 
 func mac(secret []byte, v string) []byte {
@@ -134,21 +152,31 @@ func clientIP(r *http.Request) string {
 
 // authed returns the signed-in user, or nil.
 func (a *App) authed(r *http.Request) *User {
+	u, _, _ := a.session(r)
+	return u
+}
+
+// session returns the signed-in user, when the session was issued, and (when there is no
+// user) a short reason for the server log.
+func (a *App) session(r *http.Request) (*User, int64, string) {
 	c, err := r.Cookie(cookieName)
 	if err != nil {
-		return nil
+		return nil, 0, "no cookie"
 	}
-	uid, exp, ok := verifySession(a.cfg.Secret, c.Value, time.Now())
+	uid, issued, ok := verifySession(a.cfg.Secret, c.Value, time.Now())
 	if !ok {
-		return nil
+		return nil, 0, "invalid or expired cookie"
 	}
 	for _, u := range a.users {
-		// a password change signs out every session issued before it
-		if u.ID == uid && exp-int64(sessionTTL/time.Second) >= u.changedAt() {
-			return u
+		if u.ID == uid {
+			// a password change signs out every session issued before it
+			if issued < u.changedAt() {
+				return nil, 0, "signed out by a password change"
+			}
+			return u, issued, ""
 		}
 	}
-	return nil
+	return nil, 0, "unknown account"
 }
 
 type ctxKey struct{}
@@ -181,13 +209,21 @@ func isPublic(r *http.Request) bool {
 
 func (a *App) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if u := a.authed(r); u != nil {
+		u, issued, why := a.session(r)
+		if u != nil {
+			// sliding session: re-issue the cookie once a day, so it never runs out while in use
+			if time.Since(time.Unix(issued, 0)) > renewAfter && r.URL.Path != "/logout" {
+				a.signIn(w, u)
+			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
 			return
 		}
 		if isPublic(r) {
 			next.ServeHTTP(w, r)
 			return
+		}
+		if r.URL.Path == "/" {
+			logf("auth: sent to login (%s) ip=%s ua=%q", why, clientIP(r), clip(r.UserAgent(), 120))
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})

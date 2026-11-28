@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -17,27 +19,69 @@ var testSecret = []byte("0123456789abcdef0123456789abcdef")
 func TestSessionCookie(t *testing.T) {
 	now := time.Now()
 	ok := func(v string, at time.Time) bool { _, _, ok := verifySession(testSecret, v, at); return ok }
-	v := signSession(testSecret, "2", now.Add(time.Hour))
-	if uid, _, good := verifySession(testSecret, v, now); !good || uid != "2" {
+	v := signSession(testSecret, "2", now)
+	if uid, iat, good := verifySession(testSecret, v, now); !good || uid != "2" || iat != now.Unix() {
 		t.Fatalf("valid cookie rejected: %q %v", uid, good)
 	}
-	if ok(v, now.Add(2*time.Hour)) {
+	if !ok(v, now.Add(sessionTTL-time.Minute)) {
+		t.Fatal("cookie should last the full session lifetime")
+	}
+	if ok(v, now.Add(sessionTTL+time.Second)) {
 		t.Fatal("expired cookie accepted")
+	}
+	if ok(signSession(testSecret, "2", now.Add(time.Hour)), now) {
+		t.Fatal("cookie issued in the future accepted")
 	}
 	if _, _, good := verifySession([]byte("another-secret-another-secret-xx"), v, now); good {
 		t.Fatal("cookie verified with wrong secret")
 	}
 	i := strings.LastIndexByte(v, '.')
-	if ok("1"+v[1:], now) {
+	if ok(strings.Replace(v, "s2.2.", "s2.1.", 1), now) {
 		t.Fatal("switching the user id must break the signature")
 	}
 	if ok(v[:i]+"9"+v[i:], now) {
-		t.Fatal("tampered expiry accepted")
+		t.Fatal("tampered issue time accepted")
 	}
-	for _, bad := range []string{"", ".", "abc", "123.!!!", v[:i] + ".", "." + v[2:]} {
+	// cookies from before the upgrade ("<uid>.<expiry>.<sig>") keep working until they expire
+	oldV := "1." + strconv.FormatInt(now.Add(10*24*time.Hour).Unix(), 10)
+	old := oldV + "." + base64.RawURLEncoding.EncodeToString(mac(testSecret, oldV))
+	if uid, _, good := verifySession(testSecret, old, now); !good || uid != "1" {
+		t.Fatal("pre-upgrade cookie rejected")
+	}
+	if ok(old, now.Add(11*24*time.Hour)) {
+		t.Fatal("pre-upgrade cookie accepted after its expiry")
+	}
+	for _, bad := range []string{"", ".", "abc", "123.!!!", v[:i] + ".", "." + v[2:], "s2..1." + v[i+1:]} {
 		if ok(bad, now) {
 			t.Fatalf("garbage %q accepted", bad)
 		}
+	}
+}
+
+// A session older than a day gets a fresh cookie on the next request; a fresh one doesn't.
+func TestSessionRenewal(t *testing.T) {
+	a := testApp(t)
+	h := a.Handler()
+	get := func(issued time.Time) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/api/state", nil)
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: signSession(testSecret, "1", issued)})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := get(time.Now().Add(-time.Hour)); w.Code != 200 || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("fresh session: %d, cookies %d", w.Code, len(w.Result().Cookies()))
+	}
+	w := get(time.Now().Add(-300 * 24 * time.Hour))
+	cs := w.Result().Cookies()
+	if w.Code != 200 || len(cs) != 1 || cs[0].MaxAge != int(sessionTTL/time.Second) || !cs[0].HttpOnly || !cs[0].Secure {
+		t.Fatalf("old session not renewed: %d %+v", w.Code, cs)
+	}
+	if _, iat, ok := verifySession(testSecret, cs[0].Value, time.Now()); !ok || time.Since(time.Unix(iat, 0)) > time.Minute {
+		t.Fatal("renewed cookie isn't fresh")
+	}
+	if w := get(time.Now().Add(-401 * 24 * time.Hour)); w.Code != 401 {
+		t.Fatalf("expired session: %d", w.Code)
 	}
 }
 

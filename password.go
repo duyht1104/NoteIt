@@ -154,7 +154,7 @@ func writeFileAtomic(path string, data []byte) error {
 
 // signIn issues a fresh session cookie for u.
 func (a *App) signIn(w http.ResponseWriter, u *User) {
-	a.setCookie(w, signSession(a.cfg.Secret, u.ID, time.Now().Add(sessionTTL)), int(sessionTTL/time.Second))
+	a.setCookie(w, signSession(a.cfg.Secret, u.ID, time.Now()), int(sessionTTL/time.Second))
 }
 
 // POST /login/password: change a password from the login page (email + current password + code + new).
