@@ -993,7 +993,7 @@ function renderBoard() {
           ${tasks.map(t => {
             const hit = q && t.text.toLowerCase().includes(q);
             return editing === 't:' + t.id
-              ? `<div class="card editing"><input class="card-in" data-edit="${t.id}" value="${esc(t.text)}" aria-label="Task text"></div>`
+              ? `<div class="card editing"><textarea class="card-in" data-edit="${t.id}" rows="1" aria-label="Task text" spellcheck="false">${esc(t.text)}</textarea></div>`
               : `<div class="card ${hit ? 'hit' : ''} st-${s}" draggable="true" data-tid="${t.id}" tabindex="0">
                   <button class="chk ${s === 'done' ? 'on' : ''}" data-toggle="${t.id}" aria-label="${s === 'done' ? 'Mark as to do' : 'Mark as done'}">${s === 'done' ? I.check : ''}</button>
                   <span class="card-t" data-tedit="${t.id}">${esc(t.text)}</span>
@@ -1003,7 +1003,7 @@ function renderBoard() {
                     <button class="icon-btn xs" data-tdel="${t.id}" title="Delete" aria-label="Delete task">${I.x}</button>
                   </span></div>`;
           }).join('')}
-          ${editing === 'n:' + p.id + '|' + s ? `<div class="card editing"><input class="card-in" data-new="${p.id}|${s}" placeholder="New task — Enter to add, Esc to close" aria-label="New task"></div>` : ''}
+          ${editing === 'n:' + p.id + '|' + s ? `<div class="card editing"><textarea class="card-in" data-new="${p.id}|${s}" rows="1" placeholder="New task — Enter to add, Shift+Enter for a new line" aria-label="New task" spellcheck="false"></textarea></div>` : ''}
           ${!tasks.length && editing !== 'n:' + p.id + '|' + s ? `<button class="lane-empty" data-add="${p.id}|${s}">No tasks · Add</button>` : ''}
           </div></div>`;
       }).join('')}
@@ -1022,7 +1022,8 @@ function renderBoard() {
   }).join('') + `<button class="add-proj" id="addProj">${I.plus}<span>Add Project</span></button>`;
   $$('.pn-memo', b).forEach(autosize);
   if (memo) { const m = b.querySelector(`[data-memo="${memo.id}"]`); if (m) { m.focus({ preventScroll: true }); m.setSelectionRange(memo.s, memo.e); } }
-  else { const inp = b.querySelector('input'); if (inp) { inp.focus(); if (inp.dataset.rename || inp.dataset.edit) inp.select(); } }
+  $$('.card-in', b).forEach(autosize);
+  if (!memo) { const inp = b.querySelector(BOARD_FIELD); if (inp) { inp.focus(); if (inp.dataset.rename || inp.dataset.edit) inp.select(); } }
   renderTitle();
 }
 function autosize(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
@@ -1060,8 +1061,11 @@ function boardDbl(e) {
   if ((el = e.target.closest('[data-pname]'))) { editing = 'p:' + el.dataset.pname; renderBoard(); }
   else if ((el = e.target.closest('[data-tedit]'))) { editing = 't:' + el.dataset.tedit; renderBoard(); }
 }
+// the board's inline edit fields: task text (multi-line) and project name
+const BOARD_FIELD = '.card-in, .proj-name-in';
+const isBoardField = el => !!el && el.matches && el.matches(BOARD_FIELD);
 function commitInput(inp, keepOpen) {
-  const v = inp.value.trim();
+  const v = inp.value.replace(/[ \t]+$/gm, '').trim();
   if (inp.dataset.rename) { const p = S.projects.find(x => x.id === inp.dataset.rename); if (p && v) p.name = v; editing = null; }
   else if (inp.dataset.edit) { const [, , t] = findTask(inp.dataset.edit); if (t && v) t.text = v; editing = null; }
   else if (inp.dataset.new) { const [pid, s] = inp.dataset.new.split('|'); const p = S.projects.find(x => x.id === pid); if (p && v) p.tasks.push({ id: newId('t'), text: v, status: s }); if (!v || !keepOpen) editing = null; }
@@ -1070,17 +1074,23 @@ function commitInput(inp, keepOpen) {
 function boardKey(e) {
   const t = e.target;
   if (t.classList.contains('card') && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); const b = t.querySelector('[data-tdel]'); if (b) b.click(); return; }
-  if (t.classList.contains('card') && e.key === 'Enter') { editing = 't:' + t.dataset.tid; renderBoard(); return; }
-  if (t.tagName !== 'INPUT') return;
+  // preventDefault: otherwise this Enter lands in the new text box and replaces the selected text
+  if (t.classList.contains('card') && e.key === 'Enter') { e.preventDefault(); editing = 't:' + t.dataset.tid; renderBoard(); return; }
+  if (t.matches('.pn-memo') && e.key === 'Enter' && e.altKey) { e.preventDefault(); t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })); return; }
+  if (!isBoardField(t)) return;
   if (e.key === 'Escape') { e.stopPropagation(); editing = null; renderBoard(); return; }
-  if (e.key === 'Enter') { e.preventDefault(); commitInput(t, true); }
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  // Shift+Enter / Alt+Enter: line break inside a task; plain Enter saves
+  if ((e.shiftKey || e.altKey) && t.tagName === 'TEXTAREA') { t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end'); autosize(t); return; }
+  commitInput(t, true);
 }
 function boardBlur(e) {
-  const inp = e.target; if (inp.tagName !== 'INPUT' || !editing || !inp.isConnected) return;
+  const inp = e.target; if (!isBoardField(inp) || !editing || !inp.isConnected) return;
   setTimeout(() => {
     if (!inp.isConnected) return; // re-rendered meanwhile (Enter / Esc already handled it)
     const a = document.activeElement;
-    if (a && a.tagName === 'INPUT' && $('#board').contains(a)) return;
+    if (isBoardField(a) && $('#board').contains(a)) return;
     commitInput(inp, false);
   }, 0);
 }
@@ -1204,7 +1214,7 @@ function wire() {
   $('#sbList').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } });
   const b = $('#board');
   b.addEventListener('change', e => { const s = e.target.closest('[data-pnote-link]'); if (!s || !s.value) return; const n = noteById(s.value); n.projectId = s.dataset.pnoteLink; markNote(n); renderBoard(); renderSidebar(); renderProjSel(); });
-  b.addEventListener('input', e => { const m = e.target.closest('[data-memo]'); if (!m) return; const p = S.projects.find(x => x.id === m.dataset.memo); if (p) { p.memo = m.value; autosize(m); saveProjects(); } });
+  b.addEventListener('input', e => { if (e.target.matches('.card-in')) return autosize(e.target); const m = e.target.closest('[data-memo]'); if (!m) return; const p = S.projects.find(x => x.id === m.dataset.memo); if (p) { p.memo = m.value; autosize(m); saveProjects(); } });
   b.addEventListener('click', boardClick); b.addEventListener('dblclick', boardDbl); b.addEventListener('keydown', boardKey); b.addEventListener('focusout', boardBlur);
   initDnD();
   // palette

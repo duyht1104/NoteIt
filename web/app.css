@@ -321,12 +321,12 @@ input.md-task{margin:0 8px 0 0;vertical-align:-2px;accent-color:var(--done)}
 .card.hit{box-shadow:0 0 0 1.5px var(--fg2)}
 .card.st-done .card-t{color:var(--fg2);text-decoration:line-through;text-decoration-color:var(--fg3)}
 .card.editing{padding:4px}
-.card-in{width:100%;border:0;outline:0;background:transparent;padding:3px 4px;font-size:13px}
+.card-in{display:block;width:100%;border:0;outline:0;background:transparent;padding:3px 4px;font:13px/1.35 var(--font);resize:none;overflow:hidden}
 .chk{flex:none;width:16px;height:16px;margin-top:1px;border-radius:50%;border:1.5px solid var(--fg3);display:grid;place-items:center}
 .chk:hover{border-color:var(--fg2)}
 .chk.on{background:var(--done);border-color:var(--done);color:var(--bg)}
 .chk svg{width:11px;height:11px;stroke-width:2.4}
-.card-t{flex:1;min-width:0;overflow-wrap:anywhere}
+.card-t{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-line}
 .card-act{display:none;gap:1px;margin:-2px -4px -2px 0}
 .card:hover .card-act,.card:focus-within .card-act{display:flex}
 .lane-empty{width:100%;height:28px;border-radius:3px;color:var(--fg3);font-size:12px;text-align:left;padding:0 6px}
