@@ -131,6 +131,20 @@ input[type=checkbox]{accent-color:var(--done);width:14px;height:14px;margin:0}
 .sb-item.sel .sb-proj{box-shadow:inset 0 0 0 1px currentColor;color:inherit}
 .sb-empty{color:var(--fg2);padding:20px 8px;text-align:center}
 .sb-foot{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-top:1px solid var(--sep)}
+/* right-click menu for notes */
+.ctx-menu{position:fixed;z-index:135;min-width:220px;max-width:280px;max-height:calc(100dvh - 12px);overflow:auto;padding:4px;background:var(--menu);border-radius:6px;box-shadow:var(--shadow-lg);font-size:12.5px}
+.ctx-h{padding:6px 8px 4px;font-weight:600;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctx-h2{padding:4px 8px 2px;font-size:11px;font-weight:600;color:var(--fg2)}
+.ctx-item{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border-radius:4px;text-align:left;color:var(--fg)}
+.ctx-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctx-item svg{width:15px;height:15px;color:var(--icon);flex:none}
+.ctx-sp{width:15px;flex:none}
+.ctx-item:hover,.ctx-item:focus-visible{background:var(--hover);outline:0}
+.ctx-item:focus-visible{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.ctx-danger,.ctx-danger svg{color:var(--red-t)}
+.ctx-sep{height:1px;margin:4px 6px;background:var(--sep)}
+.ctx-projs{max-height:180px;overflow:auto}
+.sb-rename{width:100%;min-width:0;font:600 13px var(--font);border:0;border-radius:3px;padding:1px 4px;margin:-1px -4px;background:var(--bg);outline:2px solid var(--accent)}
 /* file drop overlay (static, no fade) */
 .drop-zone{position:fixed;inset:0;z-index:140;display:grid;place-items:center;background:rgba(0,0,0,.18);pointer-events:none}
 .drop-card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 36px;max-width:min(420px,calc(100vw - 32px));text-align:center;background:var(--menu);border-radius:8px;box-shadow:0 0 0 2px var(--fg2),var(--shadow-lg);color:var(--fg2);font-size:12.5px}
@@ -447,6 +461,7 @@ body.signin .lg-change,body.change .lg-signin{display:none}
   .seg-sm button{height:30px}
   input:not([type=checkbox]),select,.pn-memo,.ace_search_field{font-size:16px!important}
   .pw-dialog input{height:44px}
+  .ctx-item{height:40px}
   .pw-actions .btn-plain,.pw-actions .btn-primary{height:40px}
   .lg-link{padding:10px 12px}
   input[type=checkbox]{width:22px;height:22px}

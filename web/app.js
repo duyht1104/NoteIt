@@ -434,6 +434,8 @@ function fmtDate(ts) {
 }
 function renderSidebar() {
   const list = $('#sbList'); if (!list) return;
+  // don't rebuild the list under an inline rename in progress (it would lose the text box)
+  if (renaming && S.tab === 'notes' && document.activeElement && document.activeElement.matches('.sb-rename')) return;
   const q = sbFilter.toLowerCase();
   if (S.tab === 'notes') {
     $('#sbSearch').placeholder = 'Search notes';
@@ -443,7 +445,7 @@ function renderSidebar() {
       const pj = n.projectId && S.projects.find(p => p.id === n.projectId);
       return `<div class="sb-item ${n.id === S.current ? 'sel' : ''}" data-note="${n.id}" role="button" tabindex="0" title="${esc(n.title || 'Untitled')}">
         <span class="sb-icon">${I.doc}</span>
-        <span class="sb-text"><span class="sb-title">${esc(n.title || 'Untitled')}</span><span class="sb-sub"><b>${fmtDate(n.updated)}</b>${pj ? `<span class="sb-proj">${esc(pj.name)}</span>` : ''} ${esc(first.trim().slice(0, 60))}</span></span></div>`;
+        <span class="sb-text">${renaming === n.id ? `<input class="sb-rename" data-rename-note="${n.id}" value="${esc(n.title)}" aria-label="New name" spellcheck="false" autocomplete="off">` : `<span class="sb-title">${esc(n.title || 'Untitled')}</span>`}<span class="sb-sub"><b>${fmtDate(n.updated)}</b>${pj ? `<span class="sb-proj">${esc(pj.name)}</span>` : ''} ${esc(first.trim().slice(0, 60))}</span></span></div>`;
     }).join('') || '<div class="sb-empty">No notes found</div>');
     $('#sbNew').title = 'New note (' + ALT + 'N)';
   } else {
@@ -579,7 +581,7 @@ function renderTitle() {
     const n = curNote();
     t.innerHTML = `<input id="titleInput" class="title-input" value="${esc(n ? n.title : '')}" spellcheck="false" autocomplete="off" aria-label="Note title" placeholder="Untitled"><span class="tb-sub" id="tbSub">${n ? 'Edited ' + fmtDate(n.updated) : ''}</span>`;
     const ti = $('#titleInput');
-    ti.oninput = () => { const n = curNote(); if (!n) return; n.title = ti.value; n.updated = now(); markNote(n); runLint(); renderLangSelect(); renderPreview(); renderSidebar(); };
+    ti.oninput = () => { const n = curNote(); if (n) setNoteTitle(n, ti.value); };
     ti.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); editor.focus(); } };
   } else {
     const total = S.projects.reduce((a, p) => a + p.tasks.length, 0), done = S.projects.reduce((a, p) => a + p.tasks.filter(t => t.status === 'done').length, 0);
@@ -652,6 +654,135 @@ function deleteNote(id) {
     if (S.tab === 'notes') openNote(n.id); else { renderBoard(); renderSidebar(); }
   });
 }
+function setNoteTitle(n, title) {
+  n.title = title; n.updated = now(); markNote(n);
+  if (n.id === S.current) {
+    const ti = $('#titleInput'); if (ti && ti.value !== title) ti.value = title;
+    runLint(); renderLangSelect(); renderPreview();
+  }
+  renderSidebar(); if (S.tab === 'projects') renderBoard();
+}
+function setNoteProject(n, pid) {
+  n.projectId = pid || null; markNote(n);
+  renderProjSel(); renderSidebar(); if (S.tab === 'projects') renderBoard();
+}
+function duplicateNote(id) {
+  const src = noteById(id); if (!src) return;
+  const t = now(), dot = src.title.lastIndexOf('.');
+  const title = dot > 0 ? src.title.slice(0, dot) + ' copy' + src.title.slice(dot) : (src.title || 'Untitled') + ' copy';
+  const content = id === S.current && editor ? editor.getValue() : src.content;
+  const n = { id: newId('n'), title, lang: src.lang, projectId: src.projectId || null, content, created: t, updated: t };
+  S.notes.unshift(n); markNote(n, true);
+  if (S.tab === 'projects') { renderBoard(); renderSidebar(); } else openNote(n.id);
+  toast(`Duplicated as “${title}”`);
+}
+
+/* ---------- Inline rename in the sidebar ---------- */
+let renaming = null;
+function startRename(id) {
+  const n = noteById(id); if (!n) return;
+  if (S.tab !== 'notes') setTab('notes');
+  if (innerWidth <= 820) document.body.classList.add('sb-open'); // phones: open the drawer so the field is visible
+  else if (!S.prefs.sidebar) { S.prefs.sidebar = true; applyEditorPrefs(); savePrefs(); }
+  renaming = id; renderSidebar();
+  const inp = $(`[data-rename-note="${id}"]`); if (!inp) { renaming = null; return; }
+  inp.scrollIntoView({ block: 'nearest' }); inp.focus();
+  const dot = inp.value.lastIndexOf('.'); inp.setSelectionRange(0, dot > 0 ? dot : inp.value.length); // keep the extension
+}
+function endRename(save) {
+  const inp = $('.sb-rename'), id = renaming; renaming = null;
+  if (save && inp) { const n = noteById(id), v = inp.value.trim(); if (n && v && v !== n.title) { setNoteTitle(n, v); return; } }
+  renderSidebar();
+}
+
+/* ---------- Right-click menu for notes (sidebar, project boards) ---------- */
+let ctxId = null;
+function openNoteMenu(id, x, y) {
+  const n = noteById(id); if (!n) return;
+  ctxId = id; $('#palette').hidden = true; $('#settingsPop').hidden = true;
+  const item = (act, label, icon, extra = '') => `<button class="ctx-item ${extra}" role="menuitem" data-ctx="${act}">${icon ? I[icon] : '<span class="ctx-sp"></span>'}<span>${label}</span></button>`;
+  const proj = (pid, name) => `<button class="ctx-item" role="menuitemradio" aria-checked="${(n.projectId || '') === pid}" data-ctx="proj" data-pid="${pid}">${(n.projectId || '') === pid ? I.check : '<span class="ctx-sp"></span>'}<span>${esc(name)}</span></button>`;
+  const m = $('#ctxMenu');
+  m.innerHTML = `<div class="ctx-h" title="${esc(n.title)}">${esc(n.title || 'Untitled')}</div>` +
+    item('open', 'Open', 'doc') + item('rename', 'Rename', 'compose') + item('duplicate', 'Duplicate', 'plus') + item('download', 'Download', 'download') + item('copy', 'Copy contents', '') +
+    `<div class="ctx-sep"></div><div class="ctx-h2">Project</div><div class="ctx-projs">` + proj('', 'No project') + S.projects.map(p => proj(p.id, p.name)).join('') + `</div>` +
+    item('newproj', 'New project from this note…', 'plus') +
+    `<div class="ctx-sep"></div>` + item('delete', 'Delete', 'trash', 'ctx-danger');
+  m.hidden = false;
+  const W = m.offsetWidth, H = m.offsetHeight;
+  m.style.left = Math.max(6, Math.min(x, innerWidth - W - 6)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, innerHeight - H - 6)) + 'px';
+  const first = $('.ctx-item', m); if (first) first.focus();
+}
+function closeNoteMenu(refocus) { const m = $('#ctxMenu'); if (m.hidden) return; m.hidden = true; if (refocus) { const r = $(`#sbList [data-note="${ctxId}"]`); if (r) r.focus(); } }
+async function runNoteMenu(btn) {
+  const id = ctxId, n = noteById(id), act = btn.dataset.ctx; closeNoteMenu(false); if (!n) return;
+  switch (act) {
+    case 'open': return openLinkedNote(id);
+    case 'rename': return startRename(id);
+    case 'duplicate': return duplicateNote(id);
+    case 'download': return downloadNote(id);
+    case 'copy': {
+      const text = id === S.current && editor ? editor.getValue() : n.content;
+      try { await navigator.clipboard.writeText(text); toast('Copied to clipboard'); } catch (e) { toast("Couldn't copy (clipboard blocked)"); }
+      return;
+    }
+    case 'proj': {
+      const was = n.projectId || null, pid = btn.dataset.pid || null; if (was === pid) return;
+      setNoteProject(n, pid);
+      const p = pid && S.projects.find(x => x.id === pid);
+      return toast(p ? `Moved to “${p.name}”` : 'Removed from project', () => { if (noteById(id) && (!was || S.projects.some(x => x.id === was))) setNoteProject(n, was); });
+    }
+    case 'newproj': {
+      const name = (n.title || 'Untitled').replace(/\.[^.]+$/, '') || 'Untitled project';
+      const p = { id: newId('p'), name, memo: '', tasks: [] }; S.projects.push(p); saveProjects();
+      setNoteProject(n, p.id); return toast(`Created project “${name}”`);
+    }
+    case 'delete': return deleteNote(id);
+  }
+}
+function initNoteMenu() {
+  const m = $('#ctxMenu');
+  // sidebar rows + project board note rows; Android long-press also fires contextmenu
+  document.addEventListener('contextmenu', e => {
+    const row = e.target.closest('#sbList [data-note], .pn-row [data-open-note]');
+    if (!row || e.target.closest('.sb-rename')) return;
+    e.preventDefault();
+    openNoteMenu(row.dataset.note || row.dataset.openNote, e.clientX, e.clientY);
+  });
+  // keyboard: Shift+F10 or the Menu key on a focused row
+  document.addEventListener('keydown', e => {
+    if (!(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
+    const row = document.activeElement && document.activeElement.closest && document.activeElement.closest('#sbList [data-note], [data-open-note]');
+    if (!row) return; e.preventDefault();
+    const r = row.getBoundingClientRect(); openNoteMenu(row.dataset.note || row.dataset.openNote, r.left + 24, r.bottom);
+  });
+  m.addEventListener('click', e => { const b = e.target.closest('[data-ctx]'); if (b) runNoteMenu(b); });
+  m.addEventListener('keydown', e => {
+    const items = $$('.ctx-item', m), i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+    else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); closeNoteMenu(true); }
+  });
+  document.addEventListener('mousedown', e => { if (!m.hidden && !m.contains(e.target)) closeNoteMenu(false); }, true);
+  addEventListener('resize', () => closeNoteMenu(false));
+  $('#sbList').addEventListener('scroll', () => closeNoteMenu(false));
+  // inline rename: Enter saves, Esc cancels, leaving the field saves
+  const sb = $('#sbList');
+  sb.addEventListener('keydown', e => {
+    if (!e.target.matches('.sb-rename')) return;
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); endRename(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); endRename(false); }
+  }, true);
+  sb.addEventListener('focusout', e => { if (e.target.matches('.sb-rename') && renaming) setTimeout(() => { if (renaming) endRename(true); }, 0); });
+  sb.addEventListener('click', e => { if (e.target.matches('.sb-rename')) e.stopPropagation(); }, true);
+  // F2 renames the focused sidebar note
+  sb.addEventListener('keydown', e => { if (e.key === 'F2') { const r = e.target.closest('[data-note]'); if (r) { e.preventDefault(); startRename(r.dataset.note); } } });
+}
+
 function openFind() {
   setTab('notes');
   if (mdView() === 'preview' && isMd()) setMdView(phone.matches ? 'edit' : 'split');
@@ -1134,6 +1265,8 @@ function commands() {
     { label: 'Appearance: Light', run: () => setTheme('light') },
     { label: 'Appearance: Dark', run: () => setTheme('dark') },
     { label: 'Download Current Note', run: () => downloadNote(S.current) },
+    { label: 'Rename Current Note', hint: 'F2', run: () => startRename(S.current) },
+    { label: 'Duplicate Current Note', run: () => duplicateNote(S.current) },
     { label: 'Delete Current Note', run: () => deleteNote(S.current) },
     { label: 'Lock (Sign Out)', run: lock },
     { label: 'Set Language: Auto', run: () => { setTab('notes'); setLang('auto'); } },
@@ -1164,6 +1297,7 @@ function wire() {
   $('#mdPreview').addEventListener('click', previewClick);
   initSplit();
   initUpload();
+  initNoteMenu();
   $('#pwForm').addEventListener('submit', submitPassword);
   $('#pwWrap').addEventListener('mousedown', e => { if (e.target.id === 'pwWrap') closePassword(); });
   $('#pwWrap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePassword(); } });
