@@ -453,7 +453,7 @@ function renderSidebar() {
     const items = S.projects.filter(p => !q || p.name.toLowerCase().includes(q) || p.tasks.some(t => t.text.toLowerCase().includes(q)));
     list.innerHTML = `<div class="sb-group">Projects <span class="sb-count">${S.projects.length}</span></div>` + (items.map(p => {
       const done = p.tasks.filter(t => t.status === 'done').length, open = p.tasks.length - done;
-      return `<div class="sb-item ${p.id === selProject ? 'sel' : ''}" data-proj="${p.id}" role="button" tabindex="0" title="${esc(p.name)}">
+      return `<div class="sb-item ${p.id === selProject ? 'sel' : ''}" data-proj="${p.id}" role="button" tabindex="0" title="${esc(p.name)} · drag to reorder" draggable="${renamingProj === p.id ? 'false' : 'true'}">
         <span class="sb-icon">${I.folder}</span>
         <span class="sb-text">${renamingProj === p.id ? `<input class="sb-rename" data-rename-proj="${p.id}" value="${esc(p.name)}" aria-label="New project name" spellcheck="false" autocomplete="off">` : `<span class="sb-title">${esc(p.name)}</span>`}<span class="sb-sub">${done}/${p.tasks.length} done</span></span>
         <span class="sb-badge" title="${open} open task${open === 1 ? '' : 's'}">${open}</span></div>`;
@@ -1213,7 +1213,7 @@ function renderBoard() {
   b.innerHTML = S.projects.map(p => {
     const done = p.tasks.filter(t => t.status === 'done').length; const pct = p.tasks.length ? Math.round(done / p.tasks.length * 100) : 0;
     return `<section class="proj ${p.id === selProject ? 'sel' : ''}" data-pid="${p.id}" aria-label="${esc(p.name)}">
-      <header class="proj-h">
+      <header class="proj-h" draggable="${editing === 'p:' + p.id ? 'false' : 'true'}" title="Drag to reorder">
         ${editing === 'p:' + p.id ? `<input class="proj-name-in" data-rename="${p.id}" value="${esc(p.name)}" aria-label="Project name">` : `<h3 class="proj-name" data-pname="${p.id}" title="Double-click to rename">${esc(p.name)}</h3>`}
         <span class="proj-meta">${done}/${p.tasks.length}</span>
         <button class="icon-btn sm" data-pdel="${p.id}" title="Delete project" aria-label="Delete project ${esc(p.name)}">${I.trash}</button>
@@ -1340,6 +1340,48 @@ function initDnD() {
     const p = S.projects.find(x => x.id === pid); const c = e.target.closest('[data-tid]');
     let at = p.tasks.length; if (c) { const j = p.tasks.findIndex(x => x.id === c.dataset.tid); if (j >= 0) at = j; }
     p.tasks.splice(at, 0, t); dragId = null; boardChanged();
+  });
+  initProjectDnD();
+}
+
+/* ---------- Reorder projects by dragging: board column headers or sidebar rows ---------- */
+let dragProj = null;
+function initProjectDnD() {
+  const clear = () => $$('.drop-l,.drop-r,.drop-t,.drop-b').forEach(x => x.classList.remove('drop-l', 'drop-r', 'drop-t', 'drop-b'));
+  // where would the dragged project land relative to `el`? (columns stack vertically on phones)
+  const side = (el, e) => {
+    const r = el.getBoundingClientRect();
+    const vertical = el.matches('.sb-item') || getComputedStyle($('#board')).flexDirection === 'column';
+    return vertical ? (e.clientY < r.top + r.height / 2 ? 'before' : 'after') : (e.clientX < r.left + r.width / 2 ? 'before' : 'after');
+  };
+  const targetOf = e => e.target.closest('#board .proj[data-pid], #sbList [data-proj]');
+  const pidOf = el => el.dataset.pid || el.dataset.proj;
+  document.addEventListener('dragstart', e => {
+    const h = e.target.closest && e.target.closest('#board .proj-h, #sbList [data-proj]');
+    if (!h || e.target.closest('input,textarea,button')) return;
+    dragProj = h.matches('.proj-h') ? h.closest('[data-pid]').dataset.pid : h.dataset.proj;
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'project');
+    (h.closest('.proj') || h).classList.add('dragging');
+  });
+  document.addEventListener('dragend', () => { if (!dragProj) return; dragProj = null; clear(); $$('.dragging').forEach(x => x.classList.remove('dragging')); });
+  document.addEventListener('dragover', e => {
+    if (!dragProj) return;
+    const t = targetOf(e); clear(); if (!t || pidOf(t) === dragProj) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    const before = side(t, e) === 'before', vertical = t.matches('.sb-item') || getComputedStyle($('#board')).flexDirection === 'column';
+    t.classList.add(vertical ? (before ? 'drop-t' : 'drop-b') : (before ? 'drop-l' : 'drop-r'));
+  });
+  document.addEventListener('drop', e => {
+    if (!dragProj) return;
+    const t = targetOf(e), from = dragProj; clear(); dragProj = null;
+    if (!t || pidOf(t) === from) return;
+    e.preventDefault();
+    const i = S.projects.findIndex(p => p.id === from); if (i < 0) return;
+    const [p] = S.projects.splice(i, 1);
+    let j = S.projects.findIndex(x => x.id === pidOf(t)); if (j < 0) { S.projects.splice(i, 0, p); return; }
+    if (side(t, e) === 'after') j++;
+    S.projects.splice(j, 0, p);
+    if (S.projects.indexOf(p) !== i) { boardChanged(); renderProjSel(); } else renderBoard();
   });
 }
 

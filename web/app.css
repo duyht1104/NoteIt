@@ -143,6 +143,18 @@ input[type=checkbox]{accent-color:var(--done);width:14px;height:14px;margin:0}
 .ctx-item:focus-visible{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .ctx-danger,.ctx-danger svg{color:var(--red-t)}
 .ctx-item:disabled{opacity:.45;pointer-events:none}
+/* dragging projects to reorder: static insertion line, no animation */
+.proj{position:relative}
+.proj-h[draggable=true]{cursor:grab}
+.proj.dragging{opacity:.45}
+.proj.drop-l::before,.proj.drop-r::before,.proj.drop-t::before,.proj.drop-b::before{content:"";position:absolute;background:var(--fg2);border-radius:1px;pointer-events:none}
+.proj.drop-l::before{left:-15px;top:0;bottom:0;width:2px}
+.proj.drop-r::before{right:-15px;top:0;bottom:0;width:2px}
+.proj.drop-t::before{top:-13px;left:0;right:0;height:2px}
+.proj.drop-b::before{bottom:-13px;left:0;right:0;height:2px}
+.sb-item.dragging{opacity:.45}
+.sb-item.drop-t{box-shadow:inset 0 2px 0 var(--fg2)}
+.sb-item.drop-b{box-shadow:inset 0 -2px 0 var(--fg2)}
 .ctx-rot svg{transform:rotate(90deg)}
 .ctx-sep{height:1px;margin:4px 6px;background:var(--sep)}
 .ctx-projs{max-height:180px;overflow:auto}
