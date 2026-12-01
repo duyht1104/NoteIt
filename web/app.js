@@ -1260,7 +1260,21 @@ function renderBoard() {
   if (!memo) { const inp = b.querySelector(BOARD_FIELD); if (inp) { inp.focus(); if (inp.dataset.rename || inp.dataset.edit) inp.select(); } }
   renderTitle();
 }
-function autosize(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+// Grow a textarea to fit its text. It's measured with an off-screen copy instead of collapsing the
+// real one to height:auto first: that collapse briefly shortened the page, and the browser then
+// scrolled the board on every keystroke. The height only changes when a line is added or removed.
+let sizer = null;
+function autosize(el) {
+  if (!sizer) { sizer = document.createElement('textarea'); sizer.setAttribute('aria-hidden', 'true'); sizer.tabIndex = -1; sizer.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;height:0;overflow:hidden;pointer-events:none'; document.body.appendChild(sizer); }
+  const cs = getComputedStyle(el);
+  sizer.className = el.className; sizer.rows = el.rows || 2;
+  for (const k of ['width', 'font', 'letterSpacing', 'padding', 'border', 'boxSizing', 'whiteSpace', 'wordBreak', 'overflowWrap', 'tabSize']) sizer.style[k] = cs[k];
+  sizer.style.minHeight = '0'; sizer.style.height = '0';
+  sizer.value = el.value;
+  const border = cs.boxSizing === 'border-box' ? parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : 0;
+  const h = Math.max(sizer.scrollHeight + border, parseFloat(cs.minHeight) || 0);
+  if (Math.abs(el.offsetHeight - h) > 0.5) el.style.height = h + 'px';
+}
 function findTask(tid) { for (const p of S.projects) { const i = p.tasks.findIndex(t => t.id === tid); if (i >= 0) return [p, i, p.tasks[i]]; } return []; }
 function boardChanged() { saveProjects(); renderBoard(); renderSidebar(); }
 function scrollToProject(id) { const el = $(`[data-pid="${id}"]`); if (el) el.scrollIntoView({ block: 'nearest', inline: 'center' }); }
