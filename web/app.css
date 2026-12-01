@@ -142,6 +142,8 @@ input[type=checkbox]{accent-color:var(--done);width:14px;height:14px;margin:0}
 .ctx-item:hover,.ctx-item:focus-visible{background:var(--hover);outline:0}
 .ctx-item:focus-visible{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .ctx-danger,.ctx-danger svg{color:var(--red-t)}
+.ctx-item:disabled{opacity:.45;pointer-events:none}
+.ctx-rot svg{transform:rotate(90deg)}
 .ctx-sep{height:1px;margin:4px 6px;background:var(--sep)}
 .ctx-projs{max-height:180px;overflow:auto}
 .sb-rename{width:100%;min-width:0;font:600 13px var(--font);border:0;border-radius:3px;padding:1px 4px;margin:-1px -4px;background:var(--bg);outline:2px solid var(--accent)}

@@ -435,7 +435,7 @@ function fmtDate(ts) {
 function renderSidebar() {
   const list = $('#sbList'); if (!list) return;
   // don't rebuild the list under an inline rename in progress (it would lose the text box)
-  if (renaming && S.tab === 'notes' && document.activeElement && document.activeElement.matches('.sb-rename')) return;
+  if ((renaming || renamingProj) && document.activeElement && document.activeElement.matches('.sb-rename')) return;
   const q = sbFilter.toLowerCase();
   if (S.tab === 'notes') {
     $('#sbSearch').placeholder = 'Search notes';
@@ -455,7 +455,7 @@ function renderSidebar() {
       const done = p.tasks.filter(t => t.status === 'done').length, open = p.tasks.length - done;
       return `<div class="sb-item ${p.id === selProject ? 'sel' : ''}" data-proj="${p.id}" role="button" tabindex="0" title="${esc(p.name)}">
         <span class="sb-icon">${I.folder}</span>
-        <span class="sb-text"><span class="sb-title">${esc(p.name)}</span><span class="sb-sub">${done}/${p.tasks.length} done</span></span>
+        <span class="sb-text">${renamingProj === p.id ? `<input class="sb-rename" data-rename-proj="${p.id}" value="${esc(p.name)}" aria-label="New project name" spellcheck="false" autocomplete="off">` : `<span class="sb-title">${esc(p.name)}</span>`}<span class="sb-sub">${done}/${p.tasks.length} done</span></span>
         <span class="sb-badge" title="${open} open task${open === 1 ? '' : 's'}">${open}</span></div>`;
     }).join('') || '<div class="sb-empty">No projects found</div>');
     $('#sbNew').title = 'New project';
@@ -677,8 +677,57 @@ function duplicateNote(id) {
   toast(`Duplicated as “${title}”`);
 }
 
+/* ---------- Project actions (board header, sidebar right-click) ---------- */
+function deleteProject(pid) {
+  const i = S.projects.findIndex(p => p.id === pid); if (i < 0) return;
+  const [p] = S.projects.splice(i, 1);
+  if (selProject === pid) selProject = null;
+  const linked = S.notes.filter(n => n.projectId === p.id); linked.forEach(n => { n.projectId = null; markNote(n); });
+  boardChanged(); renderProjSel();
+  toast(`Deleted “${p.name}”`, () => { S.projects.splice(Math.min(i, S.projects.length), 0, p); linked.forEach(n => { if (noteById(n.id)) { n.projectId = p.id; markNote(n); } }); boardChanged(); renderProjSel(); });
+}
+function duplicateProject(pid) {
+  const src = S.projects.find(p => p.id === pid); if (!src) return;
+  const p = { id: newId('p'), name: src.name + ' copy', memo: src.memo || '', tasks: src.tasks.map(t => ({ id: newId('t'), text: t.text, status: t.status })) };
+  S.projects.splice(S.projects.indexOf(src) + 1, 0, p); selProject = p.id;
+  boardChanged(); renderProjSel(); if (S.tab === 'projects') scrollToProject(p.id);
+  toast(`Duplicated as “${p.name}”`);
+}
+function moveProject(pid, d) {
+  const i = S.projects.findIndex(p => p.id === pid), j = i + d; if (i < 0 || j < 0 || j >= S.projects.length) return;
+  const [p] = S.projects.splice(i, 1); S.projects.splice(j, 0, p); boardChanged(); renderProjSel();
+}
+function setTasksStatus(pid, from, to) {
+  const p = S.projects.find(x => x.id === pid); if (!p) return;
+  const hit = p.tasks.filter(t => from === '*' ? t.status !== to : t.status === from); if (!hit.length) return toast('Nothing to change');
+  const before = hit.map(t => [t, t.status]); hit.forEach(t => { t.status = to; }); boardChanged();
+  toast(`${to === 'done' ? 'Completed' : 'Reopened'} ${hit.length} task${hit.length === 1 ? '' : 's'}`, () => { before.forEach(([t, s]) => { t.status = s; }); boardChanged(); });
+}
+function clearDone(pid) {
+  const p = S.projects.find(x => x.id === pid); if (!p) return;
+  const old = p.tasks.slice(), n = old.filter(t => t.status === 'done').length; if (!n) return toast('No done tasks');
+  p.tasks = p.tasks.filter(t => t.status !== 'done'); boardChanged();
+  toast(`Removed ${n} done task${n === 1 ? '' : 's'}`, () => { p.tasks = old; boardChanged(); });
+}
+function newNoteInProject(pid) { newNote(pid); }
+
 /* ---------- Inline rename in the sidebar ---------- */
-let renaming = null;
+let renaming = null, renamingProj = null;
+function startRenameProject(pid) {
+  if (!S.projects.some(p => p.id === pid)) return;
+  if (S.tab !== 'projects') setTab('projects');
+  if (innerWidth <= 820) document.body.classList.add('sb-open');
+  else if (!S.prefs.sidebar) { S.prefs.sidebar = true; applyEditorPrefs(); savePrefs(); }
+  renamingProj = pid; renderSidebar();
+  const inp = $(`[data-rename-proj="${pid}"]`); if (!inp) { renamingProj = null; return; }
+  inp.scrollIntoView({ block: 'nearest' }); inp.focus(); inp.select();
+}
+function endRenameProject(save) {
+  const inp = $('.sb-rename[data-rename-proj]'), pid = renamingProj; renamingProj = null;
+  const p = S.projects.find(x => x.id === pid), v = inp ? inp.value.trim() : '';
+  if (save && p && v && v !== p.name) { p.name = v; boardChanged(); renderProjSel(); return; }
+  renderSidebar();
+}
 function startRename(id) {
   const n = noteById(id); if (!n) return;
   if (S.tab !== 'notes') setTab('notes');
@@ -699,7 +748,7 @@ function endRename(save) {
 let ctxId = null;
 function openNoteMenu(id, x, y) {
   const n = noteById(id); if (!n) return;
-  ctxId = id; $('#palette').hidden = true; $('#settingsPop').hidden = true;
+  ctxKind = 'note'; ctxId = id; $('#palette').hidden = true; $('#settingsPop').hidden = true;
   const item = (act, label, icon, extra = '') => `<button class="ctx-item ${extra}" role="menuitem" data-ctx="${act}">${icon ? I[icon] : '<span class="ctx-sp"></span>'}<span>${label}</span></button>`;
   const proj = (pid, name) => `<button class="ctx-item" role="menuitemradio" aria-checked="${(n.projectId || '') === pid}" data-ctx="proj" data-pid="${pid}">${(n.projectId || '') === pid ? I.check : '<span class="ctx-sp"></span>'}<span>${esc(name)}</span></button>`;
   const m = $('#ctxMenu');
@@ -708,14 +757,55 @@ function openNoteMenu(id, x, y) {
     `<div class="ctx-sep"></div><div class="ctx-h2">Project</div><div class="ctx-projs">` + proj('', 'No project') + S.projects.map(p => proj(p.id, p.name)).join('') + `</div>` +
     item('newproj', 'New project from this note…', 'plus') +
     `<div class="ctx-sep"></div>` + item('delete', 'Delete', 'trash', 'ctx-danger');
+  placeMenu(m, x, y);
+}
+function placeMenu(m, x, y) {
   m.hidden = false;
   const W = m.offsetWidth, H = m.offsetHeight;
   m.style.left = Math.max(6, Math.min(x, innerWidth - W - 6)) + 'px';
   m.style.top = Math.max(6, Math.min(y, innerHeight - H - 6)) + 'px';
   const first = $('.ctx-item', m); if (first) first.focus();
 }
-function closeNoteMenu(refocus) { const m = $('#ctxMenu'); if (m.hidden) return; m.hidden = true; if (refocus) { const r = $(`#sbList [data-note="${ctxId}"]`); if (r) r.focus(); } }
+let ctxKind = 'note';
+function openProjectMenu(pid, x, y) {
+  const p = S.projects.find(q => q.id === pid); if (!p) return;
+  ctxKind = 'proj'; ctxId = pid; $('#palette').hidden = true; $('#settingsPop').hidden = true;
+  const i = S.projects.indexOf(p), open = p.tasks.filter(t => t.status !== 'done').length, done = p.tasks.length - open;
+  const notes = S.notes.filter(n => n.projectId === pid).length;
+  const item = (act, label, icon, extra = '', dis = false) => `<button class="ctx-item ${extra}" role="menuitem" data-ctx="${act}"${dis ? ' disabled aria-disabled="true"' : ''}>${icon ? I[icon] : '<span class="ctx-sp"></span>'}<span>${label}</span></button>`;
+  const m = $('#ctxMenu');
+  m.innerHTML = `<div class="ctx-h" title="${esc(p.name)}">${esc(p.name)}</div>` +
+    item('p-open', 'Show on board', 'folder') + item('p-rename', 'Rename', 'compose') + item('p-dup', 'Duplicate', 'plus') +
+    `<div class="ctx-sep"></div>` + item('p-note', 'New note in project', 'doc') + item('p-upload', 'Upload files into project…', 'upload') +
+    `<div class="ctx-sep"></div><div class="ctx-h2">Tasks · ${open} open, ${done} done</div>` +
+    item('p-alldone', 'Mark all done', 'check', '', !open) + item('p-reopen', 'Reopen all', 'circ', '', !done) + item('p-clear', 'Clear done tasks', 'x', '', !done) +
+    `<div class="ctx-sep"></div>` + item('p-up', 'Move up', 'left', 'ctx-rot', i === 0) + item('p-down', 'Move down', 'right', 'ctx-rot', i === S.projects.length - 1) +
+    `<div class="ctx-sep"></div>` + item('p-del', `Delete project${notes ? ` (unlinks ${notes} note${notes === 1 ? '' : 's'})` : ''}`, 'trash', 'ctx-danger');
+  placeMenu(m, x, y);
+}
+function closeNoteMenu(refocus) {
+  const m = $('#ctxMenu'); if (m.hidden) return; m.hidden = true;
+  if (refocus) { const r = $(ctxKind === 'proj' ? `#sbList [data-proj="${ctxId}"]` : `#sbList [data-note="${ctxId}"]`); if (r) r.focus(); }
+}
+async function runProjectMenu(act) {
+  const pid = ctxId;
+  switch (act) {
+    case 'p-open': selProject = pid; setTab('projects'); renderBoard(); scrollToProject(pid); closeMobileSidebar(); return;
+    case 'p-rename': return startRenameProject(pid);
+    case 'p-dup': return duplicateProject(pid);
+    case 'p-note': return newNoteInProject(pid);
+    case 'p-upload': uploadTarget = pid; return pickFiles();
+    case 'p-alldone': return setTasksStatus(pid, '*', 'done');
+    case 'p-reopen': return setTasksStatus(pid, 'done', 'todo');
+    case 'p-clear': return clearDone(pid);
+    case 'p-up': return moveProject(pid, -1);
+    case 'p-down': return moveProject(pid, 1);
+    case 'p-del': return deleteProject(pid);
+  }
+}
 async function runNoteMenu(btn) {
+  if (btn.disabled) return;
+  if (ctxKind === 'proj') { closeNoteMenu(false); return runProjectMenu(btn.dataset.ctx); }
   const id = ctxId, n = noteById(id), act = btn.dataset.ctx; closeNoteMenu(false); if (!n) return;
   switch (act) {
     case 'open': return openLinkedNote(id);
@@ -744,22 +834,27 @@ async function runNoteMenu(btn) {
 function initNoteMenu() {
   const m = $('#ctxMenu');
   // sidebar rows + project board note rows; Android long-press also fires contextmenu
+  const ROWS = '#sbList [data-note], .pn-row [data-open-note], #sbList [data-proj], .proj-h';
+  const openFor = (row, x, y) => {
+    if (row.dataset.proj || row.matches('.proj-h')) openProjectMenu(row.dataset.proj || row.closest('[data-pid]').dataset.pid, x, y);
+    else openNoteMenu(row.dataset.note || row.dataset.openNote, x, y);
+  };
   document.addEventListener('contextmenu', e => {
-    const row = e.target.closest('#sbList [data-note], .pn-row [data-open-note]');
-    if (!row || e.target.closest('.sb-rename')) return;
+    const row = e.target.closest(ROWS);
+    if (!row || e.target.closest('.sb-rename, input, textarea')) return;
     e.preventDefault();
-    openNoteMenu(row.dataset.note || row.dataset.openNote, e.clientX, e.clientY);
+    openFor(row, e.clientX, e.clientY);
   });
   // keyboard: Shift+F10 or the Menu key on a focused row
   document.addEventListener('keydown', e => {
     if (!(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
-    const row = document.activeElement && document.activeElement.closest && document.activeElement.closest('#sbList [data-note], [data-open-note]');
+    const row = document.activeElement && document.activeElement.closest && document.activeElement.closest('#sbList [data-note], [data-open-note], #sbList [data-proj]');
     if (!row) return; e.preventDefault();
-    const r = row.getBoundingClientRect(); openNoteMenu(row.dataset.note || row.dataset.openNote, r.left + 24, r.bottom);
+    const r = row.getBoundingClientRect(); openFor(row, r.left + 24, r.bottom);
   });
   m.addEventListener('click', e => { const b = e.target.closest('[data-ctx]'); if (b) runNoteMenu(b); });
   m.addEventListener('keydown', e => {
-    const items = $$('.ctx-item', m), i = items.indexOf(document.activeElement);
+    const items = $$('.ctx-item:not(:disabled)', m), i = items.indexOf(document.activeElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
     else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
@@ -771,16 +866,21 @@ function initNoteMenu() {
   $('#sbList').addEventListener('scroll', () => closeNoteMenu(false));
   // inline rename: Enter saves, Esc cancels, leaving the field saves
   const sb = $('#sbList');
+  const end = save => (renamingProj ? endRenameProject : endRename)(save);
   sb.addEventListener('keydown', e => {
     if (!e.target.matches('.sb-rename')) return;
     e.stopPropagation();
-    if (e.key === 'Enter') { e.preventDefault(); endRename(true); }
-    else if (e.key === 'Escape') { e.preventDefault(); endRename(false); }
+    if (e.key === 'Enter') { e.preventDefault(); end(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); end(false); }
   }, true);
-  sb.addEventListener('focusout', e => { if (e.target.matches('.sb-rename') && renaming) setTimeout(() => { if (renaming) endRename(true); }, 0); });
+  sb.addEventListener('focusout', e => { if (e.target.matches('.sb-rename') && (renaming || renamingProj)) setTimeout(() => { if (renaming || renamingProj) end(true); }, 0); });
   sb.addEventListener('click', e => { if (e.target.matches('.sb-rename')) e.stopPropagation(); }, true);
-  // F2 renames the focused sidebar note
-  sb.addEventListener('keydown', e => { if (e.key === 'F2') { const r = e.target.closest('[data-note]'); if (r) { e.preventDefault(); startRename(r.dataset.note); } } });
+  // F2 renames the focused sidebar note or project
+  sb.addEventListener('keydown', e => {
+    if (e.key !== 'F2') return;
+    const r = e.target.closest('[data-note], [data-proj]'); if (!r) return;
+    e.preventDefault(); r.dataset.note ? startRename(r.dataset.note) : startRenameProject(r.dataset.proj);
+  });
 }
 
 function openFind() {
@@ -1011,6 +1111,7 @@ async function submitPassword(e) {
 
 /* ---------- Upload text files as notes (button, Ctrl+K, or drop anywhere) ---------- */
 const MAX_UPLOAD = 4 << 20; // the API takes 5 MB per request, JSON escaping included
+let uploadTarget = null; // project to link the next picked files to (project right-click menu)
 // Text only: valid UTF-8 (or UTF-16 with a BOM) and no NUL bytes. Line endings become LF.
 function decodeText(buf) {
   let b = new Uint8Array(buf), enc = 'utf-8';
@@ -1031,7 +1132,7 @@ async function uploadFiles(files, projectId) {
     S.notes.unshift(n); markNote(n, true); added.push(n);
   }
   if (added.length) {
-    if (projectId && S.tab === 'projects') { renderBoard(); renderSidebar(); }
+    if (projectId && S.tab === 'projects') { renderBoard(); renderSidebar(); renderProjSel(); }
     else { setTab('notes'); openNote(added[added.length - 1].id); }
   }
   const msg = added.length ? `Added ${added.length} note${added.length === 1 ? '' : 's'}` : 'Nothing added';
@@ -1040,7 +1141,9 @@ async function uploadFiles(files, projectId) {
 function pickFiles() { closeMobileSidebar(); $('#fileIn').click(); }
 function initUpload() {
   const fi = $('#fileIn'), dz = $('#dropZone');
-  fi.addEventListener('change', () => { const fs = Array.from(fi.files || []); fi.value = ''; if (fs.length) uploadFiles(fs); });
+  fi.addEventListener('change', () => { const fs = Array.from(fi.files || []), pid = uploadTarget; fi.value = ''; uploadTarget = null; if (fs.length) uploadFiles(fs, pid); });
+  // a cancelled file dialog fires no change event; drop the target when focus comes back
+  addEventListener('focus', () => setTimeout(() => { if (!fi.files || !fi.files.length) uploadTarget = null; }, 500));
   const isFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
   let depth = 0;
   const projAt = e => { const c = S.tab === 'projects' && document.elementFromPoint(e.clientX, e.clientY); const p = c && c.closest && c.closest('[data-pid]'); return p ? p.dataset.pid : null; };
@@ -1170,13 +1273,7 @@ function boardClick(e) {
   if ((el = g('data-toggle'))) { const [, , t] = findTask(el.dataset.toggle); t.status = t.status === 'done' ? 'todo' : 'done'; boardChanged(); return; }
   if ((el = g('data-move'))) { const [tid, d] = el.dataset.move.split('|'); const [, , t] = findTask(tid); const ord = STATUSES.map(x => x[0]); t.status = ord[Math.min(2, Math.max(0, ord.indexOf(t.status) + +d))]; boardChanged(); const c = $(`[data-tid="${tid}"]`); if (c) c.focus(); return; }
   if ((el = g('data-tdel'))) { const [p, i, t] = findTask(el.dataset.tdel); p.tasks.splice(i, 1); boardChanged(); toast(`Deleted task “${t.text}”`, () => { if (!S.projects.includes(p)) return; p.tasks.splice(i, 0, t); boardChanged(); }); return; }
-  if ((el = g('data-pdel'))) {
-    const i = S.projects.findIndex(p => p.id === el.dataset.pdel); const [p] = S.projects.splice(i, 1);
-    const linked = S.notes.filter(n => n.projectId === p.id); linked.forEach(n => { n.projectId = null; markNote(n); });
-    boardChanged(); renderProjSel();
-    toast(`Deleted “${p.name}”`, () => { S.projects.splice(i, 0, p); linked.forEach(n => { if (noteById(n.id)) { n.projectId = p.id; markNote(n); } }); boardChanged(); renderProjSel(); });
-    return;
-  }
+  if ((el = g('data-pdel'))) { deleteProject(el.dataset.pdel); return; }
   if ((el = g('data-open-note'))) { e.preventDefault(); openLinkedNote(el.dataset.openNote); return; }
   if ((el = g('data-pnote-new'))) { newNote(el.dataset.pnoteNew); return; }
   if ((el = g('data-pnote-dl'))) { downloadNote(el.dataset.pnoteDl); return; }

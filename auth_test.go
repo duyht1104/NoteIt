@@ -173,6 +173,12 @@ func testApp(t *testing.T) *App {
 var testTOTP2 = []byte("abcdefghijklmnopqrst")
 
 func TestLoadConfigAccounts(t *testing.T) {
+	// start clean: a shell running the app locally may have extra accounts set
+	for i := 2; i <= 9; i++ {
+		for _, k := range []string{"APP_USERNAME_", "APP_PASSWORD_", "APP_TOTP_SECRET_"} {
+			t.Setenv(k+strconv.Itoa(i), "")
+		}
+	}
 	t.Setenv("APP_SECRET", string(testSecret))
 	t.Setenv("APP_USERNAME", "a@x.com")
 	t.Setenv("APP_PASSWORD", "pa")
