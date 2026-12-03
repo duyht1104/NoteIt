@@ -46,6 +46,7 @@ const I = {
   find: '<svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3l4.2 4.2M6.5 8.5h4"/></svg>',
   person: '<svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3"/><path d="M4 16.5c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/></svg>',
   upload: '<svg viewBox="0 0 20 20"><path d="M10 13V3.5M6 7.5l4-4 4 4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>',
+  widen: '<svg viewBox="0 0 20 20"><path d="M2.5 10h15M5.5 7l-3 3 3 3M14.5 7l3 3-3 3M2.5 4v0M2.5 16v0"/><path d="M7.5 4.5h5M7.5 15.5h5"/></svg>',
   expand: '<svg viewBox="0 0 20 20"><path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5L11.5 8.5M3.5 16.5l5-5"/></svg>',
   minus: '<svg viewBox="0 0 20 20"><path d="M4.5 10h11"/></svg>',
   fit: '<svg viewBox="0 0 20 20"><path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4"/><rect x="7" y="7" width="6" height="6" rx="1"/></svg>',
@@ -521,6 +522,7 @@ function setupAce() {
   cmd('knProjects', 'Alt-2', () => setTab('projects'));
   cmd('knNew', 'Alt-N', () => newNote());
   cmd('knWrap', 'Alt-Z', toggleWrap);
+  cmd('knMdWide', 'Alt-W', () => { if (isMd()) toggleMdWide(); });
 
   editor.on('changeSelection', queueStatus);
   editor.on('blur', () => { if (hasPending()) flush(); });
@@ -1049,6 +1051,7 @@ const isMd = () => { const n = curNote(); return !!n && modeOf(n) === 'markdown'
 const phone = matchMedia('(max-width:820px)');
 const mdView = () => phone.matches ? (local.get('mdViewSm', 'edit') === 'preview' ? 'preview' : 'edit') : (S.prefs.mdView || 'split');
 function setMdView(v) { if (phone.matches) local.set('mdViewSm', v); else { S.prefs.mdView = v; savePrefs(); } renderPreview(); }
+function toggleMdWide() { local.set('mdWide', !local.get('mdWide', false)); applyMdMode(); syncPreviewScroll(); }
 function applyMdMode() {
   const body = $('.ed-body'), seg = $('#mdSeg');
   const md = isMd(), mode = md ? mdView() : 'edit';
@@ -1058,6 +1061,12 @@ function applyMdMode() {
     if (editor) editor.resize();
   }
   seg.hidden = !md; $$('[data-mdview]', seg).forEach(b => b.classList.toggle('on', b.dataset.mdview === mode));
+  // full width: the preview uses all its space instead of a centred 720 px column (remembered per device)
+  const wide = !!local.get('mdWide', false), wb = $('#btnMdWide');
+  wb.hidden = !md || mode === 'edit';
+  wb.classList.toggle('on', wide); wb.setAttribute('aria-pressed', wide);
+  wb.title = (wide ? 'Narrow preview' : 'Full-width preview') + ' (Alt+W)';
+  $('#mdPreview').classList.toggle('wide', wide);
 }
 function renderPreview() {
   const pv = $('#mdPreview'); if (!pv || !editor) return;
@@ -1517,6 +1526,7 @@ function commands() {
     { label: 'Go to Projects', hint: ALT + '2', run: () => setTab('projects') },
     { label: 'Find & Replace in Note', hint: MOD + 'F', run: openFind },
     { label: 'Toggle Line Wrap', hint: ALT + 'Z', run: toggleWrap },
+    { label: 'Toggle Full-Width Markdown Preview', hint: ALT + 'W', run: () => { if (isMd()) toggleMdWide(); else toast('Open a Markdown note first'); } },
     { label: 'Toggle Comment', hint: MOD + '/', run: () => { setTab('notes'); editor.execCommand('togglecomment'); editor.focus(); } },
     { label: 'Toggle Problems Panel', run: () => togglePanel(!S.prefs.problems) },
     { label: 'Save Now', hint: MOD + 'S', run: saveNow },
@@ -1592,6 +1602,7 @@ function wire() {
       case 'btnProjLink': { const n = curNote(); if (n && n.projectId) { selProject = n.projectId; setTab('projects'); scrollToProject(selProject); } return; }
       case 'btnDelete': return deleteNote(S.current);
       case 'btnDownload': return downloadNote(S.current);
+      case 'btnMdWide': return toggleMdWide();
       case 'btnWrap': return toggleWrap();
       case 'btnFind': return openFind();
       case 'btnComment': editor.execCommand('togglecomment'); editor.focus(); return;
@@ -1631,6 +1642,7 @@ function wire() {
       if (e.code === 'Digit2') { e.preventDefault(); setTab('projects'); return; }
       if (e.code === 'KeyN') { e.preventDefault(); newNote(); return; }
       if (e.code === 'KeyZ') { e.preventDefault(); toggleWrap(); return; }
+      if (e.code === 'KeyW' && isMd()) { e.preventDefault(); toggleMdWide(); return; }
     }
     if (e.key === 'Escape') { if (!$('#palette').hidden) closePalette(); $('#settingsPop').hidden = true; closeMobileSidebar(); }
   });

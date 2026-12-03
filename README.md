@@ -139,6 +139,7 @@ Everything is set through environment variables, normally in `.env`. The app ref
 | `Ctrl+Space` | Autocomplete |
 | `Ctrl+/` | Toggle comment |
 | `Alt+Z` | Wrap lines |
+| `Alt+W` | Full-width Markdown preview |
 | `Ctrl+S` | Save now (it autosaves anyway) |
 | `Esc` | Close whatever is open |
 
