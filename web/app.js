@@ -46,6 +46,9 @@ const I = {
   find: '<svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3l4.2 4.2M6.5 8.5h4"/></svg>',
   person: '<svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3"/><path d="M4 16.5c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/></svg>',
   upload: '<svg viewBox="0 0 20 20"><path d="M10 13V3.5M6 7.5l4-4 4 4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>',
+  expand: '<svg viewBox="0 0 20 20"><path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5L11.5 8.5M3.5 16.5l5-5"/></svg>',
+  minus: '<svg viewBox="0 0 20 20"><path d="M4.5 10h11"/></svg>',
+  fit: '<svg viewBox="0 0 20 20"><path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4"/><rect x="7" y="7" width="6" height="6" rx="1"/></svg>',
   download: '<svg viewBox="0 0 20 20"><path d="M10 3.5V13M6 9l4 4 4-4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>',
   key: '<svg viewBox="0 0 20 20"><circle cx="7" cy="12.5" r="3.5"/><path d="M9.5 10L16 3.5M13.5 6l2 2M11.5 8l1.5 1.5"/></svg>'
 };
@@ -1017,7 +1020,7 @@ function mmVars(dark) {
 }
 async function renderMermaid(root) {
   const els = $$('.md-mermaid', root); if (!els.length) return;
-  els.forEach((el, k) => { if (mmLast[k]) el.innerHTML = mmLast[k]; });
+  els.forEach((el, k) => { if (mmLast[k]) setMermaidHTML(el, mmLast[k]); });
   if (mermaidState !== 2) {
     loadMermaid();
     els.forEach(el => { if (mermaidState === -1) el.innerHTML = `<div class="mm-err">Mermaid couldn't load. Showing source.</div><pre class="md-code"><code>${esc(el.dataset.src)}</code></pre>`; else if (!el.innerHTML) el.innerHTML = '<div class="mm-wait">Rendering diagram…</div>'; });
@@ -1038,7 +1041,7 @@ async function renderMermaid(root) {
       if (gen !== mmGen) return; // a newer render started while this one was waiting
     }
     if (ok) mmLast[k] = html;
-    if (el.isConnected) el.innerHTML = html;
+    if (el.isConnected) setMermaidHTML(el, html);
   }
 }
 const isMd = () => { const n = curNote(); return !!n && modeOf(n) === 'markdown'; };
@@ -1199,6 +1202,106 @@ function initSplit() {
     else if (e.key === 'Home' || e.key === 'Enter') { e.preventDefault(); setSplit(50, true); }
   });
 }
+/* ---------- Full-screen diagram viewer: drag / Space+drag to pan, wheel or pinch to zoom ---------- */
+function setMermaidHTML(el, html) {
+  el.innerHTML = html;
+  if (el.querySelector('svg')) el.insertAdjacentHTML('beforeend', `<button class="mm-expand icon-btn sm" data-mm-expand title="Full screen (double-click the diagram)" aria-label="Open diagram full screen">${I.expand}</button>`);
+}
+const view = { s: 1, x: 0, y: 0, w: 0, h: 0, open: false, space: false, drag: null, pts: new Map(), pinch: null };
+function vwApply() {
+  $('#vwStage').style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+  $('#vwZoom').textContent = Math.round(view.s * 100) + '%';
+}
+function vwZoomAt(f, cx, cy) {
+  const s = Math.min(8, Math.max(0.05, view.s * f)); f = s / view.s;
+  const r = $('#vwCanvas').getBoundingClientRect(), px = cx - r.left, py = cy - r.top;
+  view.x = px - (px - view.x) * f; view.y = py - (py - view.y) * f; view.s = s; vwApply();
+}
+function vwCenter(s) {
+  const r = $('#vwCanvas').getBoundingClientRect();
+  view.s = s; view.x = (r.width - view.w * s) / 2; view.y = (r.height - view.h * s) / 2; vwApply();
+}
+function vwFit() { const r = $('#vwCanvas').getBoundingClientRect(), pad = 48; vwCenter(Math.min(4, Math.max(0.05, Math.min((r.width - pad * 2) / view.w, (r.height - pad * 2) / view.h)))); }
+function openViewer(box) {
+  const src = box.querySelector('svg'); if (!src) return;
+  const svg = src.cloneNode(true); // keeps the id, so the diagram's own <style> still applies
+  const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+  const bb = src.getBoundingClientRect();
+  view.w = vb.length === 4 && vb[2] > 0 ? vb[2] : bb.width; view.h = vb.length === 4 && vb[3] > 0 ? vb[3] : bb.height;
+  svg.removeAttribute('style'); svg.setAttribute('width', view.w); svg.setAttribute('height', view.h);
+  svg.style.width = view.w + 'px'; svg.style.height = view.h + 'px'; // beats the global 16px icon rule
+  const st = $('#vwStage'); st.replaceChildren(svg); st.style.width = view.w + 'px'; st.style.height = view.h + 'px';
+  $('#viewer').hidden = false; view.open = true; closeNoteMenu(false);
+  vwFit(); $('#vwCanvas').focus();
+}
+function closeViewer() {
+  if (!view.open) return;
+  view.open = view.space = false; view.drag = view.pinch = null; view.pts.clear();
+  $('#viewer').hidden = true; $('#vwStage').replaceChildren(); $('#viewer').classList.remove('vw-grab', 'vw-grabbing');
+}
+function initViewer() {
+  const v = $('#viewer'), cv = $('#vwCanvas');
+  $('#mdPreview').addEventListener('click', e => { const b = e.target.closest('[data-mm-expand]'); if (b) { e.preventDefault(); openViewer(b.closest('.md-mermaid')); } });
+  $('#mdPreview').addEventListener('dblclick', e => { const m = e.target.closest('.md-mermaid'); if (m && m.querySelector('svg')) { e.preventDefault(); openViewer(m); } });
+  v.addEventListener('click', e => {
+    const a = e.target.closest('[data-vw]'); if (!a) return;
+    const r = cv.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    ({ in: () => vwZoomAt(1.25, cx, cy), out: () => vwZoomAt(0.8, cx, cy), fit: vwFit, one: () => vwCenter(1), close: closeViewer, save: vwSave })[a.dataset.vw]();
+  });
+  // wheel: zoom around the pointer (trackpad pinch arrives as ctrl+wheel); Shift+wheel pans sideways
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (e.shiftKey && !e.ctrlKey) { view.x -= e.deltaY || e.deltaX; vwApply(); return; }
+    const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    vwZoomAt(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY);
+  }, { passive: false });
+  cv.addEventListener('pointerdown', e => {
+    if (e.button !== 0 && e.button !== 1) return;
+    e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} cv.focus({ preventScroll: true });
+    view.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (view.pts.size === 2) { const [a, b] = [...view.pts.values()]; view.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; view.drag = null; }
+    else { view.drag = { x: e.clientX, y: e.clientY }; v.classList.add('vw-grabbing'); }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!view.pts.has(e.pointerId)) return;
+    view.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (view.pinch && view.pts.size === 2) {
+      const [a, b] = [...view.pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      view.x += mx - view.pinch.mx; view.y += my - view.pinch.my;
+      vwZoomAt(d / (view.pinch.d || d), mx, my); view.pinch = { d, mx, my }; return;
+    }
+    if (view.drag) { view.x += e.clientX - view.drag.x; view.y += e.clientY - view.drag.y; view.drag = { x: e.clientX, y: e.clientY }; vwApply(); }
+  });
+  const up = e => { view.pts.delete(e.pointerId); if (view.pts.size < 2) view.pinch = null; if (!view.pts.size) { view.drag = null; v.classList.remove('vw-grabbing'); } };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('dblclick', e => vwZoomAt(e.shiftKey ? 0.5 : 2, e.clientX, e.clientY));
+  // keyboard (captured so the editor underneath never sees it)
+  document.addEventListener('keydown', e => {
+    if (!view.open) return;
+    const k = e.key, step = e.shiftKey ? 200 : 60, r = cv.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const act = {
+      ' ': () => { if (!view.space) { view.space = true; v.classList.add('vw-grab'); } },
+      Escape: closeViewer, '+': () => vwZoomAt(1.25, cx, cy), '=': () => vwZoomAt(1.25, cx, cy), '-': () => vwZoomAt(0.8, cx, cy), _: () => vwZoomAt(0.8, cx, cy),
+      '0': vwFit, f: vwFit, F: vwFit, '1': () => vwCenter(1),
+      ArrowLeft: () => { view.x += step; vwApply(); }, ArrowRight: () => { view.x -= step; vwApply(); },
+      ArrowUp: () => { view.y += step; vwApply(); }, ArrowDown: () => { view.y -= step; vwApply(); }
+    }[k];
+    if (!act || e.ctrlKey && k !== '0' && k !== '+' && k !== '-' && k !== '=') return;
+    if (e.target.closest && e.target.closest('.vw-bar button') && (k === ' ' || k === 'Enter')) return; // let toolbar buttons work
+    e.preventDefault(); e.stopPropagation(); act();
+  }, true);
+  document.addEventListener('keyup', e => { if (view.open && e.key === ' ') { view.space = false; v.classList.remove('vw-grab'); } }, true);
+  addEventListener('resize', () => { if (view.open) vwApply(); });
+}
+function vwSave() {
+  const svg = $('#vwStage svg'); if (!svg) return;
+  const c = svg.cloneNode(true); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const url = URL.createObjectURL(new Blob([c.outerHTML], { type: 'image/svg+xml' }));
+  const a = document.createElement('a'); a.href = url;
+  a.download = (((curNote() || {}).title || 'diagram').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_') || 'diagram') + '-diagram.svg';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 function previewClick(e) {
   const cb = e.target.closest('.md-task'); if (!cb) return;
   const row = +cb.dataset.line, sess = editor.session, line = sess.getLine(row);
@@ -1454,6 +1557,7 @@ function wire() {
   initSplit();
   initUpload();
   initNoteMenu();
+  initViewer();
   $('#pwForm').addEventListener('submit', submitPassword);
   $('#pwWrap').addEventListener('mousedown', e => { if (e.target.id === 'pwWrap') closePassword(); });
   $('#pwWrap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePassword(); } });

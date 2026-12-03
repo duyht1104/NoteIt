@@ -78,6 +78,19 @@
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="Diagram viewer" hidden>
+  <div class="vw-bar">
+    <span class="vw-help">Drag or hold Space + drag to move · scroll or pinch to zoom · double-click to zoom in · 0 fits · Esc closes</span>
+    <span class="flex"></span>
+    <button class="icon-btn" data-vw="out" data-icon="minus" title="Zoom out (−)" aria-label="Zoom out"></button>
+    <button class="vw-zoom btn-plain" id="vwZoom" data-vw="one" title="Actual size (1)">100%</button>
+    <button class="icon-btn" data-vw="in" data-icon="plus" title="Zoom in (+)" aria-label="Zoom in"></button>
+    <button class="icon-btn" data-vw="fit" data-icon="fit" title="Fit to screen (0)" aria-label="Fit to screen"></button>
+    <button class="icon-btn" data-vw="save" data-icon="download" title="Download as SVG" aria-label="Download as SVG"></button>
+    <button class="icon-btn" data-vw="close" data-icon="x" title="Close (Esc)" aria-label="Close"></button>
+  </div>
+  <div class="vw-canvas" id="vwCanvas" tabindex="0" aria-label="Diagram. Arrow keys move, plus and minus zoom."><div class="vw-stage" id="vwStage"></div></div>
+</div>
 <div id="ctxMenu" class="ctx-menu" role="menu" aria-label="Note actions" hidden></div>
 <div id="dropZone" class="drop-zone" hidden><div class="drop-card"><span data-icon="upload"></span><b>Drop text files</b><span id="dropHint">They become notes. Code, Markdown, logs, configs… up to 4 MB each.</span></div></div>
 <div id="settingsPop" class="popover" hidden>
