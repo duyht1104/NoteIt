@@ -525,7 +525,9 @@ function setupAce() {
 }
 function createSession(n) {
   const id = n.id;
-  const sess = ace.createEditSession(n.content, 'ace/mode/text');
+  // newLineMode 'unix': pasted Windows text (CRLF) is stored with plain \n line endings
+  const sess = ace.createEditSession(n.content.replace(/\r\n?/g, '\n'), 'ace/mode/text');
+  sess.setNewLineMode('unix');
   sess.setUseWorker(false);
   sess.on('change', () => queueEdit(id));
   sess.on('changeMode', () => { hookWorker(sess); if (sess === editor.session) runLint(); });
@@ -957,11 +959,11 @@ function mdInline(s) {
 function mdList(lines, i) {
   const base = lines[i].match(/^\s*/)[0].length; const ordered = /^\s*\d/.test(lines[i]); let html = '';
   while (i < lines.length) {
-    const l = lines[i]; const m = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+    const l = lines[i]; const m = l.match(/^(\s*)([-*+]|\d+[.)])\s+([\s\S]*)$/);
     if (!m) { if (l.trim() && /^\s+/.test(l) && html) { html = html.replace(/<\/li>$/, ' ' + mdInline(l.trim()) + '</li>'); i++; continue; } break; }
     const ind = m[1].length;
     if (ind < base) break;
-    if (ind > base) { const r = mdList(lines, i); html = html.replace(/<\/li>$/, r.html + '</li>'); i = r.next; continue; }
+    if (ind > base) { const r = mdList(lines, i); if (r.next <= i) break; html = html.replace(/<\/li>$/, r.html + '</li>'); i = r.next; continue; }
     if (/^\d/.test(m[2]) !== ordered) break;
     let text = m[3], cb = ''; const t = text.match(/^\[([ xX])\]\s+(.*)$/);
     if (t) { cb = `<input type="checkbox" class="md-task" data-line="${i}" ${t[1] !== ' ' ? 'checked' : ''} aria-label="Toggle task">`; text = t[2]; }
@@ -970,7 +972,7 @@ function mdList(lines, i) {
   return { html: `<${ordered ? 'ol' : 'ul'}>${html}</${ordered ? 'ol' : 'ul'}>`, next: i };
 }
 function mdRender(src, off = 0) {
-  const lines = src.split('\n'); let i = 0, out = ''; const para = []; let pStart = 0;
+  const lines = src.split(/\r\n?|\n|\u2028|\u2029/); let i = 0, out = ''; const para = []; let pStart = 0;
   const flushP = () => { if (para.length) { out += `<p data-line="${pStart + off}">${mdInline(para.join(' '))}</p>`; para.length = 0; } };
   const row = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
   while (i < lines.length) {
@@ -993,7 +995,8 @@ function mdRender(src, off = 0) {
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { body += '<tr>' + row(lines[i]).map((c, k) => cell('td', c, k)).join('') + '</tr>'; i++; }
       out += `<div class="md-table" data-line="${s + off}"><table><thead><tr>${head.map((c, k) => cell('th', c, k)).join('')}</tr></thead><tbody>${body}</tbody></table></div>`; continue;
     }
-    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) { flushP(); const r = mdList(lines, i); out += r.html.replace(/data-line="(\d+)"/g, (_, n) => `data-line="${+n + off}"`); i = r.next; continue; }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) { flushP(); const r = mdList(lines, i); if (r.next > i) { out += r.html.replace(/data-line="(\d+)"/g, (_, n) => `data-line="${+n + off}"`); i = r.next; continue; } }
+    // anything else (including a list line the list parser couldn't take) is paragraph text, so i always advances
     if (!para.length) pStart = i; para.push(l.trim()); i++;
   }
   flushP(); return out;
