@@ -1650,6 +1650,7 @@ function wire() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && hasPending()) flush(); });
   addEventListener('pagehide', () => { if (hasPending()) flush(); });
 }
+if (location.search) history.replaceState(null, '', location.pathname + location.hash); // drop ?signedin
 function openFromHash() {
   const m = location.hash.match(/^#note-([\w-]+)$/); if (!m || !noteById(m[1])) return;
   history.replaceState(null, '', location.pathname);

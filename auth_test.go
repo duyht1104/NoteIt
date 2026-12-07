@@ -85,6 +85,31 @@ func TestSessionRenewal(t *testing.T) {
 	}
 }
 
+// A browser that refuses the cookie lands on the login page with an explanation, not a silent loop.
+func TestCookieBlockedMessage(t *testing.T) {
+	h := testApp(t).Handler()
+	w := postLogin(h, testUser, "pw-very-private", nowCode())
+	if w.Header().Get("Location") != "/?signedin" {
+		t.Fatalf("login redirect: %q", w.Header().Get("Location"))
+	}
+	r := httptest.NewRequest("GET", "/?signedin", nil) // no cookie sent back
+	rw := httptest.NewRecorder()
+	h.ServeHTTP(rw, r)
+	if rw.Header().Get("Location") != "/login?cookies=blocked" {
+		t.Fatalf("cookie-less return: %d %q", rw.Code, rw.Header().Get("Location"))
+	}
+	rw = httptest.NewRecorder()
+	h.ServeHTTP(rw, httptest.NewRequest("GET", "/login?cookies=blocked", nil))
+	if !strings.Contains(rw.Body.String(), "blocked the sign-in cookie") {
+		t.Fatal("no explanation shown")
+	}
+	rw = httptest.NewRecorder() // plain visit without a cookie: normal login page, no message
+	h.ServeHTTP(rw, httptest.NewRequest("GET", "/", nil))
+	if rw.Header().Get("Location") != "/login" {
+		t.Fatalf("plain visit: %q", rw.Header().Get("Location"))
+	}
+}
+
 func TestLimiter(t *testing.T) {
 	l := newLimiter()
 	now := time.Now()

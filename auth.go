@@ -224,6 +224,11 @@ func (a *App) requireAuth(next http.Handler) http.Handler {
 		}
 		if r.URL.Path == "/" {
 			logf("auth: sent to login (%s) ip=%s ua=%q", why, clientIP(r), clip(r.UserAgent(), 120))
+			// just signed in (?signedin) but the cookie didn't come back: the browser is blocking it
+			if why == "no cookie" && r.URL.Query().Has("signedin") {
+				http.Redirect(w, r, "/login?cookies=blocked", http.StatusSeeOther)
+				return
+			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
@@ -238,11 +243,14 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	mode := "signin"
+	mode, msg := "signin", ""
 	if r.URL.Query().Has("change") {
 		mode = "change"
 	}
-	a.renderLogin(w, http.StatusOK, mode, "")
+	if r.URL.Query().Get("cookies") == "blocked" {
+		msg = "Signed in, but this browser blocked the sign-in cookie. Allow cookies for this site (not \"block all cookies\", not a private/Focus tab) and try again."
+	}
+	a.renderLogin(w, http.StatusOK, mode, msg)
 }
 
 // renderLogin shows the sign-in or change-password form. It never echoes anything the user typed.
@@ -339,7 +347,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	a.limiter.Reset(ip)
 	a.signIn(w, u)
 	logf("login ok user=%s ip=%s", u.ID, ip)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, "/?signedin", http.StatusSeeOther)
 }
 
 func (a *App) logout(w http.ResponseWriter, r *http.Request) {
