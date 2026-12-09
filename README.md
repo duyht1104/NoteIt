@@ -20,6 +20,7 @@ NoteIt is for you and maybe a couple of people you trust. Every account is confi
 - **Notes that understand code.** Ace editor with about 200 languages picked from the file name (`main.go`, `Dockerfile`, `Ideas.md`), live autocomplete, Go snippets, and error markers for things that are actually broken.
 - **Markdown with a live preview.** Tables, task lists you can tick, highlighted code blocks and Mermaid diagrams. Raw HTML is shown as text, never run.
 - **A project board that isn't Jira.** One column per project with To Do, In Progress and Done, plus linked notes and a scratch memo. Drag cards around, and undo any delete.
+- **Images.** Paste a screenshot (Ctrl+V) or drop an image into a note; it's uploaded and linked as Markdown. Click an image or diagram in the preview to open it full screen, where you can zoom, pan and copy it.
 - **Bring your own files.** Upload text files, or drop them anywhere (onto a project column to link them there). Binary files are refused.
 - **Live sync.** Every open device gets each keystroke in about 200 ms. If two devices edit the same note at once, both edits are merged.
 - **Locked down.** Password plus a 6-digit authenticator code. Nothing is public except the login page, and no inbound port is opened.
@@ -173,6 +174,8 @@ The HTTP API is small:
 | `PUT /api/prefs` | Replace settings |
 | `PUT /api/password` | Change the signed-in account's password |
 | `GET /api/events` | Live change stream (Server-Sent Events) |
+| `POST /api/images` | Upload a PNG, JPEG, GIF or WebP (max 10 MB); returns `/img/<name>` |
+| `GET /img/{name}` | An image of the signed-in account |
 
 CI runs `gofmt`, `go vet`, the tests with `-race`, and a Docker build that fails if the image grows past 25 MB.
 

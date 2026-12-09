@@ -317,7 +317,8 @@ input.md-task{margin:0 8px 0 0;vertical-align:-2px;accent-color:var(--done)}
 .md-preview table{border-collapse:collapse;font-size:14px;width:100%}
 .md-preview th,.md-preview td{border-bottom:1px solid var(--sep);padding:7px 10px;text-align:left;vertical-align:top}
 .md-preview th{font-weight:600;border-bottom-color:var(--sep-strong)}
-.md-preview img{max-width:100%;border-radius:4px}
+.md-preview img{max-width:100%;border-radius:4px;cursor:zoom-in}
+.md-uploading{color:var(--fg3);font-size:12.5px}
 .md-mermaid{margin-bottom:16px;padding:18px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--sep);text-align:center;overflow-x:auto;min-height:48px}
 .md-mermaid svg{width:100%;height:auto;display:inline-block;fill:revert;stroke:revert;stroke-width:revert;stroke-linecap:revert;stroke-linejoin:revert;flex:initial}
 .md-mermaid svg *{stroke-linecap:revert;stroke-linejoin:revert}

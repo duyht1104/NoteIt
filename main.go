@@ -250,6 +250,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /login/password", a.loginChangePassword)
 	mux.HandleFunc("POST /logout", a.logout)
 	mux.HandleFunc("PUT /api/password", a.apiChangePassword)
+	mux.HandleFunc("POST /api/images", a.apiUploadImage)
+	mux.HandleFunc("GET /img/{name}", a.image)
 	mux.HandleFunc("GET /{$}", a.index)
 	mux.Handle("GET /static/{v}/", a.static())
 	mux.HandleFunc("GET /api/state", a.apiState)

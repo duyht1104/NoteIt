@@ -46,6 +46,7 @@ const I = {
   find: '<svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3l4.2 4.2M6.5 8.5h4"/></svg>',
   person: '<svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3"/><path d="M4 16.5c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/></svg>',
   upload: '<svg viewBox="0 0 20 20"><path d="M10 13V3.5M6 7.5l4-4 4 4M4 13v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/></svg>',
+  copy: '<svg viewBox="0 0 20 20"><rect x="7" y="7" width="9.5" height="9.5" rx="1.5"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6a1.5 1.5 0 0 0 1.5 1.5H7"/></svg>',
   widen: '<svg viewBox="0 0 20 20"><path d="M2.5 10h15M5.5 7l-3 3 3 3M14.5 7l3 3-3 3M2.5 4v0M2.5 16v0"/><path d="M7.5 4.5h5M7.5 15.5h5"/></svg>',
   expand: '<svg viewBox="0 0 20 20"><path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5L11.5 8.5M3.5 16.5l5-5"/></svg>',
   minus: '<svg viewBox="0 0 20 20"><path d="M4.5 10h11"/></svg>',
@@ -953,7 +954,7 @@ function mdInline(s) {
   const codes = [];
   s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
   s = esc(s)
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => safeUrl(u) ? `<img alt="${a}" src="${u}">` : a)
+    .replace(/!\[([^\]]*)\]\(([^)\s]*)\)/g, (_, a, u) => !u ? `<span class="md-uploading">${a}</span>` : safeUrl(u) ? `<img alt="${a}" src="${u}" loading="lazy" title="Click to enlarge">` : a)
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => safeUrl(u) ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>` : t)
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_]+)__/g, '<strong>$1</strong>')
@@ -1172,7 +1173,54 @@ function initUpload() {
   }, true);
   document.addEventListener('drop', e => {
     if (!isFiles(e)) return; e.preventDefault(); e.stopPropagation(); depth = 0; dz.hidden = true;
-    const fs = Array.from(e.dataTransfer.files || []); if (fs.length) uploadFiles(fs, projAt(e));
+    const fs = Array.from(e.dataTransfer.files || []); if (!fs.length) return;
+    // images dropped on the open note go into it; everything else becomes notes as before
+    const imgs = fs.filter(f => IMG_TYPES.includes(f.type)), rest = fs.filter(f => !IMG_TYPES.includes(f.type));
+    if (imgs.length) {
+      const onEditor = S.tab === 'notes' && e.target.closest && e.target.closest('#editor, #mdPreview');
+      if (onEditor) { const pos = editor.renderer.screenToTextCoordinates(e.clientX, e.clientY); editor.moveCursorToPosition(pos); editor.clearSelection(); }
+      else setTab('notes');
+      insertImages(imgs);
+    }
+    if (rest.length) uploadFiles(rest, projAt(e));
+  }, true);
+}
+
+/* ---------- Images: paste or drop into a note ---------- */
+const IMG_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+// Upload each image and put a Markdown image link at the cursor. A placeholder holds the spot
+// while it uploads; it's swapped for the real link (or removed) wherever it ended up.
+async function insertImages(files) {
+  const n = curNote(); if (!n || !editor) return;
+  const sess = editor.session;
+  for (const f of files) {
+    if (f.size > 10 << 20) { toast(`“${f.name || 'image'}” is over 10 MB`); continue; }
+    const tag = `![uploading ${newId('i').slice(2)}…]()`;
+    const base = (f.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(f.name) ? f.name.replace(/\.[^.]+$/, '') : 'image').replace(/[\[\]]/g, '');
+    editor.insert((editor.getCursorPosition().column ? '\n' : '') + tag + '\n');
+    const swap = text => {
+      const s = sessions.get(n.id) || sess, r = s.getDocument().getValue().indexOf(tag);
+      if (r < 0) return false;
+      const doc = s.getDocument(), a = doc.indexToPosition(r), b = doc.indexToPosition(r + tag.length);
+      s.replace(new Range(a.row, a.column, b.row, b.column), text); return true;
+    };
+    try {
+      const res = await fetch('/api/images', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Client-Id': CID }, body: f });
+      if (res.status === 401) return toLogin();
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { swap(''); toast(j.error ? `Image not added: ${j.error}` : 'Image not added'); continue; }
+      swap(`![${base}](${j.url})`);
+    } catch (e) { swap(''); toast("Couldn't upload the image (offline?)"); }
+  }
+  if (isMd()) renderPreview(); else if (modeOf(n) === 'text') toast('Tip: rename the note to .md to see images in the preview');
+}
+function initImagePaste() {
+  // capture phase so Ace doesn't paste the image's filename as text first
+  $('#editor').addEventListener('paste', e => {
+    const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+    const files = items.filter(i => i.kind === 'file' && IMG_TYPES.includes(i.type)).map(i => i.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault(); e.stopPropagation(); insertImages(files);
   }, true);
 }
 
@@ -1232,7 +1280,9 @@ function vwCenter(s) {
 }
 function vwFit() { const r = $('#vwCanvas').getBoundingClientRect(), pad = 48; vwCenter(Math.min(4, Math.max(0.05, Math.min((r.width - pad * 2) / view.w, (r.height - pad * 2) / view.h)))); }
 function openViewer(box) {
+  if (box.tagName === 'IMG') return openImageViewer(box);
   const src = box.querySelector('svg'); if (!src) return;
+  view.img = null;
   const svg = src.cloneNode(true); // keeps the id, so the diagram's own <style> still applies
   const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
   const bb = src.getBoundingClientRect();
@@ -1243,6 +1293,42 @@ function openViewer(box) {
   $('#viewer').hidden = false; view.open = true; closeNoteMenu(false);
   vwFit(); $('#vwCanvas').focus();
 }
+function openImageViewer(src) {
+  if (!src.naturalWidth) return;
+  const img = new Image(); img.src = src.currentSrc || src.src; img.alt = src.alt; img.draggable = false;
+  view.img = img.src; view.w = src.naturalWidth; view.h = src.naturalHeight;
+  img.style.cssText = `display:block;width:${view.w}px;height:${view.h}px;max-width:none`;
+  const st = $('#vwStage'); st.replaceChildren(img); st.style.width = view.w + 'px'; st.style.height = view.h + 'px';
+  $('#viewer').hidden = false; view.open = true; closeNoteMenu(false);
+  vwFit(); $('#vwCanvas').focus();
+}
+// Copy what's in the viewer to the clipboard as a PNG (diagrams are rasterised at 2x).
+async function vwCopy() {
+  try {
+    if (!navigator.clipboard || !window.ClipboardItem) throw new Error('clipboard');
+    const png = new Promise(async (resolve, reject) => {
+      try {
+        const w = view.w, h = view.h; let url;
+        if (view.img) url = view.img;
+        else {
+          const c = $('#vwStage svg').cloneNode(true);
+          c.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); c.setAttribute('width', w); c.setAttribute('height', h);
+          c.removeAttribute('style');
+          // data: URL, since the page's security policy allows images from 'self' and data: only (not blob:)
+          url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
+        }
+        const im = new Image(); im.decoding = 'sync'; im.src = url; await im.decode();
+        const scale = view.img ? 1 : 2, cv = document.createElement('canvas');
+        cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
+        const g = cv.getContext('2d'); if (!view.img) { g.fillStyle = getComputedStyle(document.body).backgroundColor; g.fillRect(0, 0, cv.width, cv.height); }
+        g.drawImage(im, 0, 0, cv.width, cv.height);
+        cv.toBlob(b => b ? resolve(b) : reject(new Error('encode')), 'image/png');
+      } catch (e) { reject(e); }
+    });
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    toast('Image copied');
+  } catch (e) { console.warn('copy failed', e); toast("Couldn't copy the image (the browser blocked it)"); }
+}
 function closeViewer() {
   if (!view.open) return;
   view.open = view.space = false; view.drag = view.pinch = null; view.pts.clear();
@@ -1252,10 +1338,11 @@ function initViewer() {
   const v = $('#viewer'), cv = $('#vwCanvas');
   $('#mdPreview').addEventListener('click', e => { const b = e.target.closest('[data-mm-expand]'); if (b) { e.preventDefault(); openViewer(b.closest('.md-mermaid')); } });
   $('#mdPreview').addEventListener('dblclick', e => { const m = e.target.closest('.md-mermaid'); if (m && m.querySelector('svg')) { e.preventDefault(); openViewer(m); } });
+  $('#mdPreview').addEventListener('click', e => { const im = e.target.closest('img'); if (im && !e.target.closest('a')) { e.preventDefault(); openViewer(im); } });
   v.addEventListener('click', e => {
     const a = e.target.closest('[data-vw]'); if (!a) return;
     const r = cv.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    ({ in: () => vwZoomAt(1.25, cx, cy), out: () => vwZoomAt(0.8, cx, cy), fit: vwFit, one: () => vwCenter(1), close: closeViewer, save: vwSave })[a.dataset.vw]();
+    ({ in: () => vwZoomAt(1.25, cx, cy), out: () => vwZoomAt(0.8, cx, cy), fit: vwFit, one: () => vwCenter(1), close: closeViewer, save: vwSave, copy: vwCopy })[a.dataset.vw]();
   });
   // wheel: zoom around the pointer (trackpad pinch arrives as ctrl+wheel); Shift+wheel pans sideways
   cv.addEventListener('wheel', e => {
@@ -1303,6 +1390,7 @@ function initViewer() {
   addEventListener('resize', () => { if (view.open) vwApply(); });
 }
 function vwSave() {
+  if (view.img) { const a = document.createElement('a'); a.href = view.img; a.download = view.img.split('/').pop(); document.body.appendChild(a); a.click(); a.remove(); return; }
   const svg = $('#vwStage svg'); if (!svg) return;
   const c = svg.cloneNode(true); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   const url = URL.createObjectURL(new Blob([c.outerHTML], { type: 'image/svg+xml' }));
@@ -1568,6 +1656,7 @@ function wire() {
   initUpload();
   initNoteMenu();
   initViewer();
+  initImagePaste();
   $('#pwForm').addEventListener('submit', submitPassword);
   $('#pwWrap').addEventListener('mousedown', e => { if (e.target.id === 'pwWrap') closePassword(); });
   $('#pwWrap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePassword(); } });
