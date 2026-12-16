@@ -9,6 +9,7 @@ A private notes app and project board in one Go binary. Write code or Markdown o
 ![Docker image](https://img.shields.io/badge/docker%20image-17%20MB-2496ED?logo=docker&logoColor=white)
 ![Editor](https://img.shields.io/badge/editor-Ace%201.45-6E6E73)
 ![Diagrams](https://img.shields.io/badge/diagrams-Mermaid%2012-FF3670?logo=mermaid&logoColor=white)
+![Math](https://img.shields.io/badge/math-KaTeX%200.19-6E6E73)
 ![Deploy](https://img.shields.io/badge/deploy-Cloudflare%20Tunnel-F38020?logo=cloudflare&logoColor=white)
 ![2FA](https://img.shields.io/badge/2FA-TOTP-6E6E73)
 ![Animations](https://img.shields.io/badge/UI%20animations-0-lightgrey)
@@ -18,7 +19,7 @@ A private notes app and project board in one Go binary. Write code or Markdown o
 NoteIt is for you and maybe a couple of people you trust. Every account is configured in `.env` and gets its own private notes; there's no sign-up page or billing tab. The UI calls itself **Klout Notes**.
 
 - **Notes that understand code.** Ace editor with about 200 languages picked from the file name (`main.go`, `Dockerfile`, `Ideas.md`), live autocomplete, Go snippets, and error markers for things that are actually broken.
-- **Markdown with a live preview.** Tables, task lists you can tick, highlighted code blocks, Mermaid diagrams and LaTeX math (`$…$` inline, `…` display, via KaTeX). Raw HTML is shown as text, never run.
+- **Markdown with a live preview.** Tables, task lists you can tick, highlighted code blocks, Mermaid diagrams and LaTeX math (`$…$` inline, `$$…$$` display, via KaTeX). Raw HTML is shown as text, never run.
 - **A project board that isn't Jira.** One column per project with To Do, In Progress and Done, plus linked notes and a scratch memo. Drag cards around, and undo any delete.
 - **Images.** Paste a screenshot (Ctrl+V) or drop an image into a note; it's uploaded and linked as Markdown. Click an image or diagram in the preview to open it full screen, where you can zoom, pan and copy it.
 - **Bring your own files.** Upload text files, or drop them anywhere (onto a project column to link them there). Binary files are refused.
