@@ -950,9 +950,57 @@ function hlBlock(code, m) {
   }).join('\n');
 }
 const safeUrl = u => /^(https?:|mailto:|#|\/(?!\/))/i.test(u);
+/* ---------- LaTeX math ($…$, $$…$$) via KaTeX, loaded only when a note has math ---------- */
+let katexState = 0; const mathCache = new Map();
+function loadKatex() {
+  if (katexState) return; katexState = 1;
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = STATIC + '/vendor/katex/katex.min.css'; document.head.appendChild(l);
+  const s = document.createElement('script'); s.src = STATIC + '/vendor/katex/katex.min.js';
+  s.onload = () => { katexState = window.katex ? 2 : -1; renderPreview(); };
+  s.onerror = () => { katexState = -1; renderPreview(); };
+  document.head.appendChild(s);
+}
+function mathHTML(tex, display) {
+  if (katexState !== 2) { loadKatex(); return `<span class="md-math-src${display ? ' md-math-d' : ''}">${esc(display ? '$$' + tex + '$$' : '$' + tex + '$')}</span>`; }
+  const key = (display ? 'D' : 'I') + tex;
+  let h = mathCache.get(key);
+  if (h == null) {
+    try { h = window.katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: 'ignore', trust: false, output: 'html', maxExpand: 500 }); }
+    catch (e) { h = `<span class="md-math-err" title="${esc(String(e.message || e))}">${esc(tex)}</span>`; }
+    if (mathCache.size > 2000) mathCache.clear();
+    mathCache.set(key, h);
+  }
+  return h;
+}
+// Pull math out of a line before other Markdown rules run (so _ * | inside formulas stay intact).
+// Rules as in Pandoc: an opening $ is followed by a non-space, the closing $ follows a non-space and
+// isn't followed by a digit, so prices like "$20k ... $60k" stay plain text. \$ is a literal dollar.
+function extractMath(s, keep) {
+  let out = '', i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '\\' && s[i + 1] === '$') { out += '$'; i += 2; continue; }
+    if (ch === '$' && s[i + 1] === '$') {
+      const j = s.indexOf('$$', i + 2);
+      if (j > i + 2) { out += keep(s.slice(i + 2, j), true); i = j + 2; continue; }
+    }
+    if (ch === '$' && s[i + 1] && !/\s/.test(s[i + 1]) && s[i + 1] !== '$') {
+      let j = i + 1, found = -1;
+      while ((j = s.indexOf('$', j + 1)) > 0) {
+        if (s[j - 1] === '\\') continue;
+        if (/\s/.test(s[j - 1]) || /\d/.test(s[j + 1] || '')) continue;
+        found = j; break;
+      }
+      if (found > 0) { out += keep(s.slice(i + 1, found), false); i = found + 1; continue; }
+    }
+    out += ch; i++;
+  }
+  return out;
+}
 function mdInline(s) {
-  const codes = [];
+  const codes = [], maths = [];
   s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  if (s.includes('$')) s = extractMath(s, (tex, d) => { maths.push(mathHTML(tex, d)); return '\u0001' + (maths.length - 1) + '\u0001'; });
   s = esc(s)
     .replace(/!\[([^\]]*)\]\(([^)\s]*)\)/g, (_, a, u) => !u ? `<span class="md-uploading">${a}</span>` : safeUrl(u) ? `<img alt="${a}" src="${u}" loading="lazy" title="Click to enlarge">` : a)
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => safeUrl(u) ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>` : t)
@@ -960,7 +1008,7 @@ function mdInline(s) {
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_]+)__/g, '<strong>$1</strong>')
     .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\*)/g, '$1<em>$2</em>').replace(/(^|[^_\w])_([^_\s][^_]*)_(?!\w)/g, '$1<em>$2</em>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`).replace(/\u0001(\d+)\u0001/g, (_, i) => maths[+i]);
 }
 function mdList(lines, i) {
   const base = lines[i].match(/^\s*/)[0].length; const ordered = /^\s*\d/.test(lines[i]); let html = '';
@@ -992,6 +1040,17 @@ function mdRender(src, off = 0) {
       continue;
     }
     if (!l.trim()) { flushP(); i++; continue; }
+    // display math: "$$ … $$" on one line, or "$$" … lines … "$$"
+    if (/^\s*\$\$/.test(l)) {
+      const t = l.trim(), s0 = i;
+      if (t.length > 4 && t.endsWith('$$') && t.indexOf('$$', 2) === t.length - 2) { flushP(); out += `<div class="md-math" data-line="${s0 + off}">${mathHTML(t.slice(2, -2), true)}</div>`; i++; continue; }
+      let j = i + 1; const buf = [t.slice(2)];
+      while (j < lines.length && !lines[j].trim().endsWith('$$') && j - i < 200) { buf.push(lines[j]); j++; }
+      if (j < lines.length && lines[j].trim().endsWith('$$')) {
+        buf.push(lines[j].trim().slice(0, -2)); flushP();
+        out += `<div class="md-math" data-line="${s0 + off}">${mathHTML(buf.join('\n'), true)}</div>`; i = j + 1; continue;
+      }
+    }
     if ((m = l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/))) { flushP(); const n = m[1].length; out += `<h${n} data-line="${i + off}">${mdInline(m[2])}</h${n}>`; i++; continue; }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flushP(); out += '<hr>'; i++; continue; }
     if (/^\s*>/.test(l)) { flushP(); const s = i, buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; } out += `<blockquote data-line="${s + off}">${mdRender(buf.join('\n'), s + off)}</blockquote>`; continue; }

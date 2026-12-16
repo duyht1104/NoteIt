@@ -319,6 +319,14 @@ input.md-task{margin:0 8px 0 0;vertical-align:-2px;accent-color:var(--done)}
 .md-preview th{font-weight:600;border-bottom-color:var(--sep-strong)}
 .md-preview img{max-width:100%;border-radius:4px;cursor:zoom-in}
 .md-uploading{color:var(--fg3);font-size:12.5px}
+/* LaTeX math (KaTeX) */
+.md-math{margin:0 0 14px;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+.md-preview .katex{font-size:1.08em}
+.md-preview .katex-display{margin:0}
+.md-preview td .katex,.md-preview th .katex{font-size:1.02em}
+.md-math-src{font:.86em var(--mono);color:var(--fg2)}
+.md-math-src.md-math-d{display:block;text-align:center}
+.md-math-err,.md-preview .katex-error{color:var(--red-t)!important;font:.86em var(--mono)}
 .md-mermaid{margin-bottom:16px;padding:18px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--sep);text-align:center;overflow-x:auto;min-height:48px}
 .md-mermaid svg{width:100%;height:auto;display:inline-block;fill:revert;stroke:revert;stroke-width:revert;stroke-linecap:revert;stroke-linejoin:revert;flex:initial}
 .md-mermaid svg *{stroke-linecap:revert;stroke-linejoin:revert}
